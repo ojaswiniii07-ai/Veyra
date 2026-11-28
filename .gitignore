@@ -3,16 +3,39 @@
 .env*
 env.example
 .DS_Store
+Thumbs.db
 
 # Python / Jupyter development artifacts
 .venv/
+venv/
+env/
 __pycache__/
 *.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+eggs/
+*.egg
 .ipynb_checkpoints/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
 .cache/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Backend database, logs, Alembic, and runtime storage
+*.db
+*.sqlite3
+*.log
+alembic/versions/__pycache__/
+storage_data/
 
 # Local research inputs, private identifiers, model weights and training history
 /data/

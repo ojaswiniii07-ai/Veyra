@@ -1,14 +1,119 @@
-# Veyra
+# Veyra — Orthopaedic X-Ray Analysis Platform
 
-X-ray fracture decision-support research prototype; not a diagnostic tool.
+X-ray fracture decision-support research prototype and FastAPI backend platform; not a clinical diagnostic tool.
 
-## ML layout and local settings
+---
+
+## Backend Platform (FastAPI / PostgreSQL / SQLAlchemy / Alembic)
+
+### Features
+
+- **Patient Management** — Secure registration, metadata storage, and consent tracking
+- **X-Ray Analysis** — Upload, classify, and AI-analyse orthopaedic X-rays
+- **Research Module** — Submission workflows, reference datasets, and de-identified data access
+- **Academy** — AI-generated educational case studies with expert review
+- **Clinical Reviews** — Radiologist and orthopaedic expert review workflows
+- **RBAC & Security** — Role-based access control, password hashing, audit logging, and consent management
+- **ML Model Registry** — Track and version AI/ML models used for analysis
+
+### Tech Stack
+
+| Layer | Technology |
+|-------|-----------|
+| Backend | Python 3.12+, FastAPI |
+| Database | PostgreSQL, SQLAlchemy 2.0, Alembic |
+| Auth | JWT (HS256), bcrypt password hashing |
+| Validation | Pydantic v2 |
+| Testing | pytest |
+
+### Quick Start
+
+```bash
+# 1. Clone
+git clone https://github.com/ojaswiniii07-ai/Veyra.git
+cd Veyra
+
+# 2. Create virtual environment
+python -m venv .venv
+.venv\Scripts\activate  # Windows
+# source .venv/bin/activate  # Linux/macOS
+
+# 3. Install dependencies
+pip install fastapi uvicorn sqlalchemy[asyncio] psycopg2-binary alembic pydantic python-jose[cryptography] passlib[bcrypt] python-multipart python-dotenv
+
+# 4. Configure environment
+cp .env.example .env
+# Edit .env with your PostgreSQL credentials
+
+# 5. Run migrations
+alembic upgrade head
+
+# 6. Start the server
+uvicorn app.main:app --reload --port 8000
+```
+
+### API Groups
+
+| Endpoint | Description |
+|----------|-------------|
+| `/api/v1/patients` | Patient registration and metadata |
+| `/api/v1/xrays` | X-ray upload and management |
+| `/api/v1/research/submissions` | Research submission workflows |
+| `/api/v1/research/datasets` | Reference dataset management |
+| `/api/v1/analyses` | AI analysis records |
+| `/api/v1/academy/cases` | Educational case studies |
+| `/api/v1/academy/references` | Academy reference materials |
+| `/api/v1/clinical/reviews` | Clinical expert reviews |
+| `/api/v1/models` | ML model registry |
+| `/api/v1/admin/audit-logs` | Audit log access (admin only) |
+
+### Testing
+
+```bash
+# Run all tests (uses SQLite in-memory — no PostgreSQL required)
+python -m pytest tests/ -v
+```
+
+### Backend Project Structure
+
+```
+veyra/
+├── app/
+│   ├── main.py              # FastAPI application entry point
+│   ├── database.py          # Database engine and session config
+│   ├── models/              # SQLAlchemy ORM models
+│   ├── schemas/             # Pydantic request/response schemas
+│   ├── crud/                # Data access layer (CRUD operations)
+│   ├── services/            # Business logic layer
+│   └── routers/             # API route handlers
+├── alembic/                 # Database migration scripts
+├── database/                # SQL schema files
+├── tests/                   # pytest test suite
+├── alembic.ini              # Alembic configuration
+└── .env                     # Environment variables (not committed)
+```
+
+### Security
+
+- Role-based access control (RBAC) with six roles: `patient`, `researcher`, `medical_student`, `doctor`, `radiologist`, `administrator`
+- bcrypt password hashing
+- JWT token authentication
+- Append-only audit logging
+- Consent tracking with withdrawal handling
+- De-identification for research data
+- Parameterised database queries (SQLAlchemy ORM)
+
+---
+
+## ML Research & Inference Pipeline
+
+### ML layout and local settings
 
 - `ml/notebooks/` holds the source notebooks; `ml/scripts/` holds their generated Python exports. Edit the notebooks rather than the exports. The old `notebooks/` and `scripts/` paths are relative symlinks, so existing commands, exports and `from scripts.pipeline import analyze` still work without a second copy.
 - Keep `data/`, `meta/private/`, `runs/`, `reports/`, `weights/` and `.venv/` at the checkout root. `.gitignore` excludes local settings, raw data, checkpoints, caches and private or generated reports; the aggregate bakeoff table and the Kaggle handoff guide are exceptions.
-- On a new checkout, copy `env.example` to `.env` and set `VEYRA` to the **absolute checkout root**, not `ml/`. All `.env*` names are ignored, including local examples. The file holds settings, not datasets or model files. Leave `VEYRA_REMAINING_MINUTES` unset unless you know the actual budget. The explanation module loads private settings through `python-dotenv`; never display them.
+- On a new checkout, copy `env.example` (or `.env.example`) to `.env` and set `VEYRA` to the **absolute checkout root**, not `ml/`. All `.env*` names are ignored, including local examples. The file holds settings, not datasets or model files. Leave `VEYRA_REMAINING_MINUTES` unset unless you know the actual budget. The explanation module loads private settings through `python-dotenv`; never display them.
 
-## Frozen evaluation and split protocol
+### Frozen evaluation and split protocol
 
 - **Current release: `data/splits_v2.csv`.** Kaggle train/validation are split by whole transform-invariant 16×16 pHash ≤28 **or** frozen ConvNeXt-Tiny cosine >.980 components, not patient IDs. Quarantine entire development components with any direct sealed-test link. Never remove test cases. Prior `data/splits_v1.csv`, `data/splits.csv` (identical archive alias), `data/geometry.csv` and legacy 5-fold assignments are immutable; v1 results are not v2 holdout results.
 - `00_common.SPLITS_VERSION` defaults to `v2` (fresh-kernel override `VEYRA_SPLITS_VERSION=v1` **for explicit historical reproduction only**). Current notebooks use verified `development_v2.csv` and `external_v2.csv` projections. They never need sealed labels. Only guarded `09_evaluate` may read joint manifests or test pixels. The separate 02b protection pass makes hashes/frozen embeddings only; manifest publication preserves original sealed columns byte-for-byte. Neither authorizes scoring. Only Kaggle train is for fitting; validation recall at ≥90% specificity selects checkpoints. No selection/fitting on Mendeley `Orginal`; `Augmented` is excluded.
@@ -16,7 +121,7 @@ X-ray fracture decision-support research prototype; not a diagnostic tool.
 - **`09_evaluate.ipynb`: bootstrap by `group_id`, never by image.** Resample whole groups with replacement, include every member with draw multiplicity, and freeze the model and thresholds before evaluation. Log seed, replicate count, group and image denominators, decode failures and percentile intervals. Apply the same cluster rule to Mendeley subtype recall. The tuning-complete guard defaults to false. Real evaluation additionally requires a frozen validation-selected, non-smoke bundle and an exclusive once-only claim.
 - `ml/notebooks/00_common.ipynb` is the source of truth for model pixels (`load_gray`, `preprocess_eval`, `preprocess_train`, `to_tensor`), quality flags, named presets and `save_cfg`/`load_cfg`. Model pixels are EXIF-upright, high-depth luminance is rescaled, transparency is composited on black, and ambiguous polarity stays unchanged. Only the historical pHash/probe reader `decode_gray` retains native release-v1 pixels; both use the same JPEG-only tolerance and restore Pillow’s setting. No reindexing, resplitting or sealed access is needed. `10_export.ipynb` generates backend copies.
 
-## Running the notebooks
+### Running the notebooks
 
 From the Veyra root: activate the project venv, load the local settings, and make the output directory. Each command starts a fresh kernel. Ordinary Jupyter **Restart Kernel and Run All Cells** is equivalent. Input notebooks retain compact outputs; executed Papermill copies and their parameter provenance go under `runs/out/`. The project kernel is named `veyra`; on a *new* machine, register its environment with `python -m ipykernel install --user --name veyra --display-name 'Veyra (.venv)'`. When launching a notebook that uses `%run ./00_common.ipynb`, pass `--cwd "$VEYRA/ml/notebooks"` to set the kernel working directory explicitly.
 
@@ -65,9 +170,7 @@ To exercise a short pause: run `03b` in smoke mode with a new `RUN_ID`, `-p BLOC
 
 `08_pipeline.ipynb` is the source of truth for `ml/scripts/pipeline.py`; `10_export.ipynb` exports `ml/scripts/config.py` and `ml/scripts/prep.py` from tagged cells in `00_common.ipynb` using nbconvert. All new Python workflows belong in `ml/notebooks/`; these three generated backend modules are the only exceptions. `from ml.scripts.pipeline import analyze` fails closed with `status='not_ready'` without a real frozen bundle. The synthetic API fixture is not a trained or validated deployment model. No annotated detector or frozen ensemble is supplied by this stage.
 
-
-
-## Preprocessing presets and visual check
+### Preprocessing presets and visual check
 
 `get_preset("A0" | "A" | "B" | "C" | "D")` returns an immutable `PrepConfig`. A0 uses grayscale without CLAHE; A enables native CLAHE (clip 2.0, grid 8×8). B removes 10% from **each** native edge before CLAHE during both training and evaluation. C shares A’s exact evaluation bytes; training additionally drops the outer 10% with probability 0.5 and takes a random resized crop of 60–100% of native area, preserving aspect ratio. All training presets use the same bounded light augmentation; there is no vertical flip. `to_tensor` applies ImageNet channel scaling after the 224×224 RGB pixel transform. Pass a local seed or `random.Random` via `rng=` to reproduce a training draw.
 
@@ -81,8 +184,7 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 .venv/bin/papermill ml/notebooks/00_common.ipynb r
 
 [Before/after gallery](reports/preprocessing_presets.png) · [Verification, configs and sample provenance](runs/preprocessing-v2/seed-42/). The Mendeley C-train tile is a visual demonstration only, not a training input. Loading common from another notebook never opens this gallery’s data.
 
-
-### Native geometry and preset D
+#### Native geometry and preset D
 
 [`data/geometry.csv`](data/geometry.csv) contains exactly one metadata row in the original released joint-manifest order. Nothing in the index or original images is reordered or changed. `clean_stratum = is_native_224 AND NOT has_black_padding`. `03b` and D use the same rule: consecutive edge scanlines, each ≥95% pixels ≤12/255, covering ≥ceil(10% of that dimension), and ≥25% of the central half >32/255. See the [clean image and distinct-group counts](reports/geometry_clean_counts.csv) and [coverage / cache receipt](runs/geometry-v1/receipt.json). Group support counts a group once if it has any clean image. These are descriptive fields, not selection evidence.
 
@@ -98,8 +200,7 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 .venv/bin/papermill ml/notebooks/00_common.ipynb r
 
 The metadata-only branch forbids `I_AM_DONE_TUNING=True`; it cannot run inference or create the once-only model evaluation claim. Mendeley `Augmented` is never a geometry or gallery input. The single Mendeley `Orginal` D example is eval-view illustration only.
 
-
-### Staged single-classifier training (`04`)
+#### Staged single-classifier training (`04`)
 
 `04_train_cls.ipynb` supersedes the old single-classifier workflow; there is no hand-maintained `train_cls.py`. Its source of split assignments is the hash-verified `data/development.csv` projection of `data/splits.csv`, joined to cached geometry only for those paths. No test or Mendeley pixels are read. A single spawn-based DataLoader uses two CPU workers by default and the model transforms generated by `10_export.ipynb` from `00_common.ipynb`.
 
@@ -122,7 +223,7 @@ The metadata-only branch forbids `I_AM_DONE_TUNING=True`; it cannot run inferenc
 
 [EMA diagnosis and per-epoch 95% intervals](reports/ema_debug/report.md) · [v2 hard-kill/resume proof](reports/ema_debug/kill_resume.json) · [historical v1 interruption proof](reports/staged_classifier/kill_resume.json). `MAX_MINUTES` is per invocation; a paused run resumes under the same NAME, and incompatible configs cannot overwrite existing results.
 
-### Rotation-robust split candidates (02c; not an active release)
+#### Rotation-robust split candidates (`02c`; not an active release)
 
 [`02c_regroup_v3.ipynb`](ml/notebooks/02c_regroup_v3.ipynb) compares **all** S = 0.95, 0.97, 0.98 on the original 8,913-image development pool. It uses the maximum over every pair of 24 median-masked orientation embeddings, the undirected union of top-5 links and all v2 links, and capped agglomerative groups which cannot break a v2 component. Only 09 can screen sealed data. Inspect the [gate report](reports/regroup_v3/summary.md), [component cuts](reports/regroup_v3/agglomerative_cuts.json), and [removal counts](reports/regroup_v3/removal.csv). If any setting removes **more than 45%**, there is no new split or real v3 validation result. If all pass, `data/splits_v3.csv` distinguishes the three candidates by `similarity_threshold`; no threshold is selected and the active reader remains v2.
 
@@ -132,3 +233,9 @@ HF_HUB_OFFLINE=1 VEYRA_SPLITS_VERSION=v2 .venv/bin/papermill ml/notebooks/02c_re
 ```
 
 Each checked development feature tile is resumable. A completed sealed-screen receipt is reused without opening sealed pixels again. Neither command scores the test or changes v1/v2.
+
+---
+
+## License
+
+Private — All rights reserved.
