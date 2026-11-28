@@ -32,7 +32,7 @@ def frozen_bundle(bundle_dir=None):
     pc=backend_prep.PrepConfig(**b['prep']); stat=p.stat(); adapter=_load_adapter(str(p),stat.st_size,stat.st_mtime_ns,b['adapter_sha256'])
     return b,pc,adapter
 
-def analyze(source, *, bundle_dir=None):
+def _analyze_core(source, *, bundle_dir=None):
     '''Research-only inference on one image. No diagnosis, fabricated confidence, or smoke-weight fallback.'''
     try: b,pc,adapter=frozen_bundle(bundle_dir)
     except FileNotFoundError: return {'status':'not_ready','reason':'frozen_bundle_missing','research_only':True}
@@ -51,5 +51,17 @@ def analyze(source, *, bundle_dir=None):
             if len(box)!=4 or not all(0<=v<=1 for v in box) or not (box[0]<box[2] and box[1]<box[3]): raise ValueError('Invalid native-image relative box.')
         else: box=None
         result['localization']=dict(kind='weak_saliency',heatmap=heat.tolist(),relative_native_xyxy=box)
+    return result
+
+
+def analyze(source, *, bundle_dir=None, with_explanation=False):
+    """Run the unchanged image pipeline; opt in to a separate plain-language report."""
+    result = _analyze_core(source, bundle_dir=bundle_dir)
+    if with_explanation:
+        if __package__:
+            from .llm_report import explain
+        else:
+            from llm_report import explain
+        result['explanation'] = explain(result)
     return result
 

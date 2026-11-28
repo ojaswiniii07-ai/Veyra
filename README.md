@@ -6,7 +6,7 @@ X-ray fracture decision-support research prototype; not a diagnostic tool.
 
 - `ml/notebooks/` holds the source notebooks; `ml/scripts/` holds their generated Python exports. Edit the notebooks rather than the exports. The old `notebooks/` and `scripts/` paths are relative symlinks, so existing commands, exports and `from scripts.pipeline import analyze` still work without a second copy.
 - Keep `data/`, `meta/private/`, `runs/`, `reports/`, `weights/` and `.venv/` at the checkout root. `.gitignore` excludes local settings, raw data, checkpoints, caches and private or generated reports; the aggregate bakeoff table and the Kaggle handoff guide are exceptions.
-- On a new checkout, copy `.env.example` to `.env` and set `VEYRA` to the **absolute checkout root**, not `ml/`. The file holds settings and paths, not datasets or model files. Load it into the shell before starting Jupyter or Papermill (see below); they do not load this file automatically. Leave `VEYRA_REMAINING_MINUTES` unset unless you know the actual budget.
+- On a new checkout, copy `env.example` to `.env` and set `VEYRA` to the **absolute checkout root**, not `ml/`. All `.env*` names are ignored, including local examples. The file holds settings, not datasets or model files. Leave `VEYRA_REMAINING_MINUTES` unset unless you know the actual budget. The explanation module loads private settings through `python-dotenv`; never display them.
 
 ## Frozen evaluation and split protocol
 

@@ -1,0 +1,3 @@
+# Optional Veyra explanation service; install into the existing ML environment.
+openai>=1.40,<3
+python-dotenv>=1.0,<2
