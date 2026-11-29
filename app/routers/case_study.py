@@ -7,6 +7,7 @@ import uuid
 import math
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -28,6 +29,7 @@ from app.crud.case_study import (
     list_case_study_revisions,
 )
 from app.schemas.case_study import (
+    PublishedCaseCard,
     CaseStudyGenerateRequest,
     CaseStudyReviewRequest,
     CaseStudyPublishRequest,
@@ -43,6 +45,17 @@ from app.schemas.case_study import (
 from app.schemas.common import PaginatedResponse
 
 router = APIRouter(prefix="/academy", tags=["Veyra Academy Case Studies"])
+
+
+@router.get('/catalog', response_model=list[PublishedCaseCard], summary='Latest approved educational case summaries')
+def published_catalog(db: Session = Depends(get_db), current_user: CurrentUser = Depends(get_current_user)):
+    # Same public-facing catalog for every authenticated role; never load drafts, private images or signed URLs.
+    cs = AICaseStudy
+    query = (select(cs.id, cs.title, cs.anatomical_region, cs.reviewed_case_description)
+             .where(cs.publication_status == PublicationStatus.PUBLISHED, cs.review_status == ReviewStatus.APPROVED,
+                    cs.is_expert_reviewed.is_(True))
+             .order_by(cs.published_at.desc(), cs.id.desc()).limit(20))
+    return db.execute(query).mappings().all()
 
 
 def format_case_study_response(cs: AICaseStudy) -> CaseStudyResponse:
@@ -444,8 +457,8 @@ def create_paper_endpoint(
     summary="List registered scientific papers / references"
 )
 def list_papers_endpoint(
-    page: int = 1,
-    page_size: int = 20,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):

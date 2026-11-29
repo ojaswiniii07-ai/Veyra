@@ -55,3 +55,9 @@ storage_data/
 !/reports/final_kaggle/
 /reports/final_kaggle/*
 !/reports/final_kaggle/README.md
+
+# Private, single-user workspace database and image objects.
+/.local/veyra/
+
+# Optional local browser/Postgres integration test wheels (not runtime dependencies).
+/.local/integration-tools/

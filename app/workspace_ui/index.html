@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Veyra · Research workspace</title>
+  <link rel="stylesheet" href="./workspace.css"><script defer src="./workspace.js"></script>
+</head>
+<body>
+<a href="#workspace" class="skip">Skip to workspace</a>
+<header><div class="bar"><a href="./" class="brand">Veyra<span> / research</span></a><span class="tag">Decision support only</span></div></header>
+<p id="test-model-banner" role="status" hidden>TEST MODEL - NOT A REAL RESULT</p>
+<main id="workspace" tabindex="-1">
+  <p class="eyebrow">V / 01 · LIGHTWEIGHT STATION</p><h1>Research workspace</h1>
+  <p class="intro">Run the frozen image model and keep its report for review.</p>
+  <section class="panel" aria-labelledby="new">
+    <h2 id="new">New analysis</h2>
+    <div id="readiness" role="status"><p id="readiness-summary">Checking database, private storage and model…</p><div id="readiness-provenance" class="notice" hidden></div></div>
+    <button id="recheck" type="button" class="quiet">Check readiness again</button>
+    <p class="sub"><a href="/ui/checkpoint-example/" target="_blank" rel="noopener noreferrer">View a saved example from trained weights (new tab)</a>. It uses a fixed public teaching image, not your upload.</p>
+    <form id="intake" autocomplete="off">
+      <label for="image">Choose a de-identified research image</label>
+      <input id="image" type="file" accept="image/png,image/jpeg" aria-describedby="limits readiness image-error" required>
+      <small id="limits">PNG or JPEG · up to 12 MiB and 12 megapixels. No DICOM. Analyze and save checks readiness before sending your image. If the workspace isn’t ready, the image stays on this device.</small>
+      <p id="image-error" role="alert" hidden></p>
+      <label class="check"><input id="consent" type="checkbox" required disabled> I am authorized to use and store this research image. It contains no patient identifiers or embedded identifying labels.</label>
+      <p class="sub">A successful run saves the original image privately and the report in the database. Do not upload clinical records.</p>
+      <label class="check" id="live-row" hidden><input id="live" type="checkbox" aria-describedby="live-configured" disabled> Allow free Gemma to explain the sanitized prediction for this run. No image is sent.</label>
+      <p id="live-configured" class="sub" hidden>This check is local; it does not verify the OpenRouter key or quota. Without opt-in or a usable response, the report uses a local template.</p>
+      <div id="live-unavailable" class="sub">
+        <p id="live-note">Gemma 4 availability has not been confirmed. Without opt-in, a saved report uses a local template explanation.</p>
+        <ul id="live-blockers" aria-label="Why live Gemma 4 is unavailable" hidden></ul>
+      </div>
+      <button id="submit" type="submit">Analyze and save</button>
+    </form>
+    <p id="message" role="status" aria-live="polite"></p>
+  </section>
+  <section class="panel" id="report" hidden aria-labelledby="report-title">
+    <p class="eyebrow">SAVED REPORT</p><h2 id="report-title" tabindex="-1">Prediction</h2>
+    <div id="report-provenance" class="notice" hidden></div>
+    <section class="report-section" aria-labelledby="model-data-title">
+      <h3 id="model-data-title">Model data</h3>
+      <p><strong>Decision:</strong> <span id="decision"></span></p>
+      <p id="score" hidden></p>
+      <p>Model version: <span id="model-version"></span><br>Validation: <span id="model-validation"></span></p>
+      <ul id="model-flags" aria-label="Model flags"></ul>
+      <p id="model-findings"></p>
+      <section class="research-regions" aria-labelledby="regions-title">
+        <h4 id="regions-title">Estimated regions on the submitted image</h4>
+        <figure>
+          <canvas id="region-preview" width="0" height="0" hidden role="img" aria-describedby="region-status"></canvas>
+          <figcaption id="region-status" aria-live="polite"></figcaption>
+        </figure>
+      </section>
+      <details><summary>View prediction JSON</summary><pre id="model-data-json"></pre></details>
+    </section>
+    <section class="report-section" aria-labelledby="explanation-title">
+      <div class="explanation-heading"><h3 id="explanation-title">Saved AI explanation</h3><small id="source" class="tag"></small></div>
+      <p id="explanation-attribution" class="sub"></p>
+      <p id="explanation" class="text"></p>
+      <p id="disclaimer" class="notice"></p>
+    </section>
+    <small id="reference"></small>
+  </section>
+  <section class="panel" aria-labelledby="saved">
+    <h2 id="saved">Recent reports</h2>
+    <p class="sub">Your last 20 saved analyses. Reports can be reopened without running the model again.</p>
+    <p id="history-error" class="sub" role="status" hidden></p><ul id="history"></ul>
+  </section>
+  <footer>Research use only. This tool can miss fractures. A qualified clinician must review this result.</footer>
+</main>
+</body>
+</html>

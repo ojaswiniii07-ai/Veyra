@@ -1,0 +1,43 @@
+#!/bin/sh
+# Local single-user research demo. Never source .env; python-dotenv handles private settings.
+set -eu
+umask 077
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+cd "$root"
+py=${VEYRA_PYTHON:-"$root/.venv/bin/python"}
+[ -x "$py" ] || { printf '%s\n' 'Install requirements.txt in .venv first.' >&2; exit 1; }
+# Keep the integrated app and Vite on one explicitly chosen port across terminals/restarts.
+# PORT retains its existing Uvicorn semantics; never source an env file as shell code.
+port=${PORT:-}
+if [ -z "$port" ]; then
+    port=$("$py" - <<'PY'
+import os
+from pathlib import Path
+from dotenv import dotenv_values
+path = Path('frontend/.env.local')
+raw = os.getenv('VEYRA_DEV_API_PORT')
+if raw is None and path.is_file():
+    raw = dotenv_values(path, interpolate=False).get('VEYRA_DEV_API_PORT')
+raw = '8000' if raw is None else raw
+if not (raw.isascii() and raw.isdigit() and len(raw) <= 5 and 1 <= int(raw) <= 65535):
+    raise SystemExit('Invalid VEYRA_DEV_API_PORT (expected 1–65535).')
+print(int(raw))
+PY
+)
+fi
+mkdir -p "${VEYRA_LOCAL_DIR:-$root/.local/veyra}"
+state=$(CDPATH= cd -- "${VEYRA_LOCAL_DIR:-$root/.local/veyra}" && pwd -P)
+export VEYRA="$root" APP_ENV=development VEYRA_AUTH_MODE=local API_V1_PREFIX=/api/v1
+export DATABASE_URL="sqlite:///$state/workspace.sqlite3" STORAGE_PROVIDER=local LOCAL_STORAGE_DIR="$state/objects"
+# Do not export a default VEYRA_LIVE_EXPLANATIONS: app.config gives any explicit shell
+# value (including 0/empty) precedence over THIS checkout's server-only flag, then defaults off.
+# Build before starting FastAPI, not during a request. Never install npm packages on launch.
+if command -v npm >/dev/null 2>&1 && [ -x "$root/frontend/node_modules/.bin/vite" ]; then
+    npm --prefix "$root/frontend" run build --silent
+else
+    printf '%s\n' 'Using the existing connected React build if available; /ui/ always works.' >&2
+    printf '%s\n' 'To build React: npm --prefix frontend ci && npm --prefix frontend run build' >&2
+fi
+# Only the dedicated local DB above is migrated, never a DB chosen by an unrelated shell/.env.
+"$py" -m alembic upgrade head
+exec "$py" -m uvicorn app.main:app --host 127.0.0.1 --port "$port" --no-proxy-headers --no-access-log

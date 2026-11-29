@@ -5,7 +5,8 @@ Enforces pseudonymisation and privacy boundaries.
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, Boolean, ForeignKey, DateTime
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy.dialects.postgresql import UUID
+from app.database import JSONDocument
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -17,8 +18,8 @@ class Patient(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), unique=True, nullable=True)
     pseudonym_id = Column(String(100), nullable=False, unique=True, index=True)
     age_group = Column(String(20), nullable=True)
-    demographics = Column(JSONB, nullable=True)
-    clinical_history = Column(JSONB, nullable=True)
+    demographics = Column(JSONDocument, nullable=True)
+    clinical_history = Column(JSONDocument, nullable=True)
     
     # Data Retention & Deletion Governance
     data_retention_until = Column(DateTime(timezone=True), nullable=True)

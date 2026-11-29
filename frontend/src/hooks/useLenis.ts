@@ -1,35 +1,53 @@
-import { useEffect, useRef } from 'react'
-import Lenis from 'lenis'
-import { gsap } from 'gsap'
-import { ScrollTrigger } from 'gsap/ScrollTrigger'
-
-gsap.registerPlugin(ScrollTrigger)
-
-export default function useLenis() {
-  const lenisRef = useRef<Lenis | null>(null)
-
-  useEffect(() => {
-    const lenis = new Lenis({
-      duration: 1.2,
-      easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-      touchMultiplier: 2,
-    })
-
-    lenisRef.current = lenis
-
-    // Sync Lenis with GSAP ScrollTrigger
-    lenis.on('scroll', ScrollTrigger.update)
-
-    gsap.ticker.add((time) => {
-      lenis.raf(time * 1000)
-    })
-    gsap.ticker.lagSmoothing(0)
-
-    return () => {
-      lenis.destroy()
-      gsap.ticker.remove(lenis.raf as any)
+import { useEffect, useState } from 'react'
+import type { RefObject } from 'react'
+const media = '(prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine)'
+const key = 'veyra.decorative-motion'
+export function useMotionChoice() {
+  const [available, setAvailable] = useState(() => matchMedia(media).matches)
+  const [paused, setPaused] = useState(() => {
+    try {
+      return localStorage.getItem(key) === 'off'
+    } catch {
+      return false
     }
+  })
+  useEffect(() => {
+    const q = matchMedia(media),
+      change = () => setAvailable(q.matches)
+    change()
+    q.addEventListener('change', change)
+    return () => q.removeEventListener('change', change)
   }, [])
-
-  return lenisRef
+  return {
+    available,
+    enabled: available && !paused,
+    toggle: () => {
+      const next = !paused
+      setPaused(next)
+      try {
+        localStorage.setItem(key, next ? 'off' : 'on')
+      } catch {
+        /* Optional preference, never clinical data. */
+      }
+    },
+  }
+}
+export function useLenis(scope: RefObject<HTMLElement | null>, pathname: string, enabled: boolean) {
+  useEffect(() => {
+    if (!enabled || !['/', '/academy'].includes(pathname)) return
+    const root = scope.current
+    if (!root) return
+    let disposed = false,
+      stop: (() => void) | undefined
+    // Never delay content or an upload on animation code. On chunk-load failure keep native scrolling.
+    void import('./instrumentMotion')
+      .then(({ startMotion }) => {
+        if (!disposed) stop = startMotion(root)
+      })
+      .catch(() => {})
+    return () => {
+      disposed = true
+      stop?.()
+    }
+  }, [scope, pathname, enabled])
 }

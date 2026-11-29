@@ -261,7 +261,7 @@ def create_research_paper(db: Session, paper_in: ResearchPaperCreate) -> Researc
 
 def list_research_papers(db: Session, skip: int = 0, limit: int = 50) -> Tuple[List[ResearchPaper], int]:
     total = db.query(ResearchPaper).count()
-    items = db.query(ResearchPaper).order_by(ResearchPaper.created_at.desc()).offset(skip).limit(limit).all()
+    items = db.query(ResearchPaper).order_by(ResearchPaper.created_at.desc(), ResearchPaper.id.desc()).offset(skip).limit(limit).all()
     return items, total
 
 def list_case_study_revisions(db: Session, case_study_id: uuid.UUID) -> List[CaseStudyRevision]:

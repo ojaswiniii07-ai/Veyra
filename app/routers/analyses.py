@@ -43,6 +43,9 @@ def run_analysis(
     Executes or records the outcome of an AI vision inference pipeline.
     Captures predicted fracture class, anatomical localisation, and bounding boxes.
     """
+    from app.services.workspace import MODEL, WORKFLOW
+    if payload.model_name == MODEL or payload.findings.get('workflow') == WORKFLOW:
+        raise HTTPException(400, 'Only the inference endpoint may create workspace model reports.')
     analysis = create_ai_analysis(db, payload)
     return analysis
 

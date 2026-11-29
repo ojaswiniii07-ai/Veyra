@@ -5,7 +5,8 @@ Clinical feedback on AI analyses and/or educational case studies.
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, ForeignKey, DateTime, Text, Enum as SAEnum, CheckConstraint
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy.dialects.postgresql import UUID
+from app.database import JSONDocument
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -20,7 +21,7 @@ class ExpertReview(Base):
     case_study_id = Column(UUID(as_uuid=True), ForeignKey("ai_case_studies.id", ondelete="RESTRICT"), nullable=True, index=True)
     
     decision = Column(SAEnum(ReviewDecision, name="review_decision", native_enum=True), nullable=False, index=True)
-    corrected_findings = Column(JSONB, nullable=True)
+    corrected_findings = Column(JSONDocument, nullable=True)
     comments = Column(Text, nullable=True)
     review_date = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), index=True)
     

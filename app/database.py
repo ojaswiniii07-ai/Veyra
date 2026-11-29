@@ -5,7 +5,9 @@ SQLAlchemy 2.0 Engine Configuration, Pool Management, and Transaction Handling.
 import logging
 from typing import Generator
 from contextlib import contextmanager
-from sqlalchemy import create_engine, text
+from sqlalchemy import JSON, create_engine, event, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from sqlalchemy.exc import SQLAlchemyError, OperationalError
 
@@ -14,6 +16,15 @@ from app.config import settings
 logger = logging.getLogger("veyra.database")
 
 Base = declarative_base()
+JSONDocument = JSON().with_variant(JSONB(), "postgresql")
+
+
+@compiles(PG_UUID, 'sqlite')
+def _sqlite_uuid_text(_type, _compiler, **_kw):
+    # A literal UUID declaration has NUMERIC affinity on SQLite: e.g. an all-digit
+    # UUID loses leading zeros. Keep SQLAlchemy's hex bind/result processors and
+    # store them as text in newly created SQLite schemas. PostgreSQL stays native.
+    return 'CHAR(32)'
 
 def create_db_engine(database_url: str | None = None):
     """
@@ -23,11 +34,15 @@ def create_db_engine(database_url: str | None = None):
     """
     db_url = database_url or settings.DATABASE_URL
     if db_url.startswith("sqlite"):
-        return create_engine(
+        sqlite_engine = create_engine(
             db_url,
             connect_args={"check_same_thread": False},
             future=True
         )
+        @event.listens_for(sqlite_engine, 'connect')
+        def enable_foreign_keys(connection, _record):
+            connection.execute('PRAGMA foreign_keys=ON')
+        return sqlite_engine
 
     # PostgreSQL configuration
     return create_engine(
@@ -49,7 +64,7 @@ try:
         future=True
     )
 except Exception as e:
-    logger.warning(f"Could not initialize primary database engine: {e}")
+    logger.warning("Could not initialize database engine (%s)", type(e).__name__)
     engine = None
     SessionLocal = None
 
@@ -68,7 +83,7 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     except Exception as e:
         db.rollback()
-        logger.error(f"Database session rolled back due to error: {e}")
+        logger.debug("Database request rolled back (%s)", type(e).__name__)
         raise
     finally:
         db.close()
@@ -89,7 +104,7 @@ def transactional_session() -> Generator[Session, None, None]:
         session.commit()
     except Exception as e:
         session.rollback()
-        logger.error(f"Transaction failed and was rolled back: {e}")
+        logger.error("Database transaction rolled back (%s)", type(e).__name__)
         raise
     finally:
         session.close()
@@ -114,9 +129,9 @@ def check_database_health() -> dict:
                     "checked_out": engine.pool.checkedout() if hasattr(engine.pool, "checkedout") else 0
                 }
     except (OperationalError, SQLAlchemyError) as err:
-        logger.error(f"Database health check failed: {err}")
-        return {"status": "unhealthy", "error": str(err)}
+        logger.warning("Database health check failed (%s)", type(err).__name__)
+        return {"status": "unhealthy", "error": "Database unavailable"}
     except Exception as ex:
-        return {"status": "unhealthy", "error": str(ex)}
+        return {"status": "unhealthy", "error": "Database unavailable"}
     
     return {"status": "unknown"}

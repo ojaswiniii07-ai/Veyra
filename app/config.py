@@ -4,15 +4,19 @@ Loads settings securely from environment variables and .env file.
 Passwords and secrets are never hardcoded in source code.
 """
 import os
+import secrets
 from pathlib import Path
 from dotenv import load_dotenv
 
 # Load .env file from project root if present
 _BASE_DIR = Path(__file__).resolve().parent.parent
 _ENV_PATH = _BASE_DIR / ".env"
+_live_flag = os.getenv('VEYRA_LIVE_EXPLANATIONS')
 if _ENV_PATH.exists():
-    load_dotenv(dotenv_path=_ENV_PATH)
+    load_dotenv(dotenv_path=_ENV_PATH, override=False)
+    _live_flag = os.getenv('VEYRA_LIVE_EXPLANATIONS')
 else:
+    # Preserve existing discovery for other settings; an ancestor's .env cannot opt this server in.
     load_dotenv()
 
 class Settings:
@@ -20,7 +24,12 @@ class Settings:
     APP_NAME: str = os.getenv("APP_NAME", "Veyra Orthopaedic Intelligence Platform")
     APP_ENV: str = os.getenv("APP_ENV", "development")
     API_V1_PREFIX: str = os.getenv("API_V1_PREFIX", "/api/v1")
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "veyra-default-secret-key-replace-in-production-min32b")
+    AUTH_MODE: str = os.getenv('VEYRA_AUTH_MODE', 'disabled')
+    BUNDLE_DIR: Path = Path(os.getenv('VEYRA_FROZEN_BUNDLE') or _BASE_DIR / 'weights' / 'frozen')
+    # Off unless the shell or server-only root .env explicitly selects 1; never upload consent.
+    LIVE_EXPLANATIONS: bool = _live_flag == '1'
+    # No publicly known fallback signing secret. Deployments should configure a stable server secret.
+    SECRET_KEY: str = os.getenv("SECRET_KEY") or secrets.token_urlsafe(40)
 
     # PostgreSQL Database Settings
     DB_HOST: str = os.getenv("DB_HOST", "localhost")

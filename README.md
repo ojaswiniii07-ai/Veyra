@@ -1,238 +1,373 @@
 # Veyra — Orthopaedic X-Ray Analysis Platform
 
-X-ray fracture decision-support research prototype and FastAPI backend platform; not a clinical diagnostic tool.
+Veyra is an AI-powered orthopaedic X-ray research and clinical-workflow platform combining a **FastAPI** backend, a **PostgreSQL + SQLAlchemy 2.0 + Alembic** database layer, a **PyTorch / timm** fracture-detection ML pipeline, and an optional **Gemma 4 (OpenRouter)** plain-language explanation module.
+
+> **Research & Decision-Support Disclaimer:** Veyra is a research decision-support prototype, **not** a clinical diagnostic tool. Negative classifier predictions use `no_fracture_detected`, localization heatmaps are rough estimates, and every AI output requires qualified clinician review.
 
 ---
 
-## Backend Platform (FastAPI / PostgreSQL / SQLAlchemy / Alembic)
+## Table of Contents
 
-### Features
+- [System Architecture](#system-architecture)
+- [Project Structure](#project-structure)
+- [Frontend & UI Integration](#frontend--ui-integration)
+- [Backend Platform (FastAPI)](#backend-platform-fastapi)
+- [Database Architecture (PostgreSQL & Alembic)](#database-architecture-postgresql--alembic)
+- [ML Pipeline & Model Architecture](#ml-pipeline--model-architecture)
+- [Gemma 4 Plain-Language Explanation & API Key Setup](#gemma-4-plain-language-explanation--api-key-setup)
+- [Environment Configuration (`.env`)](#environment-configuration-env)
+- [Installation, Running & Testing](#installation-running--testing)
+- [ML Research Protocol & Notebook Reference](#ml-research-protocol--notebook-reference)
+- [License](#license)
 
-- **Patient Management** — Secure registration, metadata storage, and consent tracking
-- **X-Ray Analysis** — Upload, classify, and AI-analyse orthopaedic X-rays
-- **Research Module** — Submission workflows, reference datasets, and de-identified data access
-- **Academy** — AI-generated educational case studies with expert review
-- **Clinical Reviews** — Radiologist and orthopaedic expert review workflows
-- **RBAC & Security** — Role-based access control, password hashing, audit logging, and consent management
-- **ML Model Registry** — Track and version AI/ML models used for analysis
+---
 
-### Tech Stack
+## System Architecture
 
-| Layer | Technology |
-|-------|-----------|
-| Backend | Python 3.12+, FastAPI |
-| Database | PostgreSQL, SQLAlchemy 2.0, Alembic |
-| Auth | JWT (HS256), bcrypt password hashing |
-| Validation | Pydantic v2 |
-| Testing | pytest |
-
-### Quick Start
-
-```bash
-# 1. Clone
-git clone https://github.com/ojaswiniii07-ai/Veyra.git
-cd Veyra
-
-# 2. Create virtual environment
-python -m venv .venv
-.venv\Scripts\activate  # Windows
-# source .venv/bin/activate  # Linux/macOS
-
-# 3. Install dependencies
-pip install fastapi uvicorn sqlalchemy[asyncio] psycopg2-binary alembic pydantic python-jose[cryptography] passlib[bcrypt] python-multipart python-dotenv
-
-# 4. Configure environment
-cp .env.example .env
-# Edit .env with your PostgreSQL credentials
-
-# 5. Run migrations
-alembic upgrade head
-
-# 6. Start the server
-uvicorn app.main:app --reload --port 8000
+```mermaid
+flowchart LR
+    UI["React (/clinical) or lightweight workspace (/ui/)"] -->|same-origin HTTP| API["FastAPI Backend (app/main.py)"]
+    API --> DB["PostgreSQL / SQLite (SQLAlchemy 2.0 + Alembic)"]
+    API --> ST["Object / Local Storage (storage_data/ or S3/GCS/MinIO)"]
+    API --> ML["ML Inference (ml/scripts/pipeline.py)"]
+    ML --> FR["Frozen TorchScript Bundle (weights/frozen/bundle.json)"]
+    ML -->|Sanitized allowlist JSON| LLM["Explanation Service (ml/scripts/llm_report.py)"]
+    LLM -->|OPENROUTER_API_KEY| OR["OpenRouter: google/gemma-4-31b-it:free"]
+    LLM -->|Fallback on missing key / timeout / validation| TPL["Deterministic Template Fallback"]
 ```
 
-### API Groups
+---
 
-| Endpoint | Description |
-|----------|-------------|
-| `/api/v1/patients` | Patient registration and metadata |
-| `/api/v1/xrays` | X-ray upload and management |
-| `/api/v1/research/submissions` | Research submission workflows |
-| `/api/v1/research/datasets` | Reference dataset management |
-| `/api/v1/analyses` | AI analysis records |
-| `/api/v1/academy/cases` | Educational case studies |
-| `/api/v1/academy/references` | Academy reference materials |
-| `/api/v1/clinical/reviews` | Clinical expert reviews |
-| `/api/v1/models` | ML model registry |
-| `/api/v1/admin/audit-logs` | Audit log access (admin only) |
+## Project Structure
 
-### Testing
+```text
+Veyra/
+├── frontend/                     # Same-origin research upload, result and history UI
+├── bin/veyra-local               # Private loopback launcher + SQLite migration
+├── app/                          # FastAPI backend application
+│   ├── main.py                   # App entrypoint, CORS, /health, router registration
+│   ├── config.py                 # Centralized settings loaded from .env
+│   ├── database.py               # SQLAlchemy 2.0 engine, pooling, transactional helpers
+│   ├── models/                   # 14 ORM modules + PostgreSQL enum definitions
+│   ├── schemas/                  # Pydantic v2 request/response schemas
+│   ├── crud/                     # Data access layer
+│   ├── services/                 # Auth, RBAC, audit, storage, pseudonymization, retention
+│   └── routers/                  # 8 router modules exposing 10 API groups (/api/v1)
+├── alembic/                      # Alembic migration environment & initial schema revision
+├── alembic.ini                   # Alembic configuration
+├── database/migrations/          # 16 ordered SQL schema, index & security migration scripts
+├── ml/
+│   ├── notebooks/                # Source Jupyter notebooks (00_common .. 12_llm_report)
+│   └── scripts/                  # Generated Python modules (config.py, prep.py, pipeline.py, llm_report.py)
+├── notebooks -> ml/notebooks     # Compatibility symlink for notebook commands
+├── scripts -> ml/scripts         # Compatibility symlink (`from scripts.pipeline import analyze`)
+├── tests/                        # Pytest suite (SQLite in-memory; async supported)
+├── verify_*.py / test_veyra_api.py # End-to-end backend & security verification scripts
+├── reports/                      # Research reports, bakeoff CSV, LLM integration spec & HTML reports
+├── data/                         # Local datasets & split manifests (gitignored)
+├── runs/                         # Local training runs & Papermill outputs (gitignored)
+├── weights/                      # Local model checkpoints & frozen bundle (gitignored)
+├── requirements.txt              # API, DB, image inference and explanation dependencies
+├── .env.example                  # Local ML environment template
+├── PROJECT_STATE.md              # Current ML release state & training freeze notes
+└── AGENTS.md                     # Repository conventions & guardrails
+```
+
+---
+
+## Frontend & UI Integration
+
+**Start the connected research workspace:** from this checkout install Python requirements, run `npm --prefix frontend ci` once for React, then `./bin/veyra-local`. Open [http://127.0.0.1:8000/clinical](http://127.0.0.1:8000/clinical). The launcher builds React and serves it with FastAPI. `/ui/` remains a no-Node fallback. No cloud account is required. This launcher creates/migrates only its private local SQLite database; PostgreSQL is supported by the same FastAPI app and ORM.
+
+The browser checks model, database and storage readiness when you select **Analyze and save**. If ready, it submits the authorized de-identified PNG/JPEG to `POST /api/v1/analyze`. The server runs the frozen predictor, produces a bounded explanation, and commits a linked image and report to the database. A saved or reopened report shows the model data first, then the attributed Gemma 4 explanation or a clearly labelled local template, with the review disclaimer. If the approved bundle is absent the image stays local: no upload, save or sample prediction. `/docs`, `/redoc`, and `/openapi.json` remain available.
+
+**Try a saved run with actual trained weights:** open [`/ui/checkpoint-example/`](http://127.0.0.1:8765/ui/checkpoint-example/) on the local server (use your launch port). It shows the historical EfficientNet-B0’s raw outputs on a public-domain 1896 teaching radiograph and two generated patterns; you can download the exact JSON. It is a fixed engineering example from a leakage-affected development split, not a result for your upload. It does not add a second prediction endpoint or change release approval. [Provenance and reproducible notebook command](ml/examples/README.md).
+
+See **[workspace setup, auth, PostgreSQL, live opt-in and end-to-end test commands](docs/workspace.md)**. The same-origin workspace intentionally does not enable wildcard CORS.
+
+## Backend Platform (FastAPI)
+
+The backend is implemented in `app/` using **FastAPI**, **Pydantic v2**, and **SQLAlchemy 2.0**.
+
+### Root & Health Endpoints
+
+- `GET /` — HTML browsers get the connected React landing page (or `/ui/` if no connected build is installed); JSON clients receive service metadata and API links.
+- `GET /health` — Service and database connectivity probe (`SELECT 1`), storage provider, and signed URL TTL.
+
+### API Groups (`/api/v1`)
+
+| Prefix | Router File | Capabilities |
+|---|---|---|
+| `/api/v1/patients` | `app/routers/patients.py` | Patient registration, de-identified demographics, consent management |
+| `/api/v1/xrays` | `app/routers/xrays.py` | X-ray upload, metadata updates, verification, signed-URL media streaming |
+| `/api/v1/research` | `app/routers/research.py` | Research submissions (`/submissions`), reference benchmark datasets (`/datasets`), annotation corrections, leakage audit trails |
+| `/api/v1/academy` | `app/routers/case_study.py` | AI-generated educational case studies (`/cases`), revisions, peer-reviewed literature references (`/references`) |
+| `/api/v1/analyze` | `app/routers/workspace.py` | Run server-side inference, store, and reopen authenticated research reports |
+| `/api/v1/analyses` | `app/routers/analyses.py` | AI radiographic analysis runs, probabilities, and localization bounding boxes |
+| `/api/v1/clinical/reviews` | `app/routers/clinical.py` | Specialist confirmations, corrections, and clinical review feedback |
+| `/api/v1/models` | `app/routers/models.py` | ML model registry, versioning, and deployment lifecycle (`staging`, `active`, `deprecated`, `archived`) |
+| `/api/v1/admin/audit-logs` | `app/routers/admin.py` | Append-only audit log search for compliance and PHI access |
+
+### Authentication, RBAC & Backend Services
+
+- **Roles (`app/models/enums.py` → `UserRole`):** `patient`, `researcher`, `medical_student`, `doctor`, `radiologist`, `admin`.
+- **Request user context:** Authenticated endpoints fail closed. The loopback launcher uses a fixed non-admin local operator. A shared deployment requires an authenticated gateway and explicit trusted-proxy configuration; browser-supplied role headers are not credentials. See [auth and deployment](docs/workspace.md).
+- **Security & Compliance Services (`app/services/`):**
+  - `password.py` — Password hashing utilities.
+  - `permissions.py` — Role-based and ownership permission checks.
+  - `audit.py` — Append-only audit trail recording.
+  - `pseudonym.py` — De-identification and pseudonymization for research workflows.
+  - `retention.py` — Data retention and consent-withdrawal lifecycle handling.
+  - `storage.py` — Local filesystem (`storage_data/`) and cloud object storage (`s3`, `gcs`, `minio`) abstraction with timed presigned URLs (`SIGNED_URL_EXPIRATION_SECONDS=900`).
+
+---
+
+## Database Architecture (PostgreSQL & Alembic)
+
+- **Engine & Pooling (`app/database.py`):** SQLAlchemy 2.0 (`future=True`) configured for PostgreSQL (`DB_POOL_SIZE=10`, `DB_MAX_OVERFLOW=20`, `DB_POOL_PRE_PING=true`, `DB_POOL_RECYCLE=3600`), with automatic SQLite support for isolated testing.
+- **Schema Management:**
+  - **Alembic:** `alembic upgrade head` runs `alembic/versions/59716348d8f4_initial_schema.py`, which creates all ORM tables registered on `Base.metadata`.
+  - **SQL Migrations (`database/migrations/`):** 16 ordered PostgreSQL scripts (`001_extensions.sql` through `016_security_and_privacy.sql`) defining extensions, ENUM types, tables, indexes, constraints, and privacy/security policies.
+
+### Core Database Tables (18 Tables)
+
+| Domain | Tables |
+|---|---|
+| **Identity & Consent** | `users`, `patients`, `consent_records` |
+| **Imaging** | `xrays` |
+| **Research & Benchmarks** | `reference_datasets`, `reference_images`, `dataset_modification_history`, `research_submissions`, `annotation_corrections` |
+| **AI & Clinical Review** | `ml_models`, `ai_analyses`, `expert_reviews` |
+| **Veyra Academy** | `ai_case_studies`, `case_study_xrays`, `research_papers`, `case_study_papers`, `case_study_revisions` |
+| **Compliance** | `audit_logs` |
+
+---
+
+## ML Pipeline & Model Architecture
+
+All ML source code lives in `ml/notebooks/` and exports strictly to `ml/scripts/` (with root `notebooks/` and `scripts/` symlinks for compatibility).
+
+### Inference Pipeline (`ml/scripts/pipeline.py`)
+
+Exported from `ml/notebooks/08_pipeline.ipynb`:
+
+- **Entrypoint:** `from ml.scripts.pipeline import analyze` (or `from scripts.pipeline import analyze`)
+- **Fail-Closed Frozen Bundle Gate (`frozen_bundle()`):**
+  - Looks for `weights/frozen/bundle.json` (`schema == "veyra-frozen-v1"`, `frozen == True`, `smoke == False`, `threshold_source == "kaggle_validation"`).
+  - Verifies the TorchScript adapter file's SHA-256 checksum (`adapter_sha256`) and preprocessing version (`PREP_VERSION`).
+  - If no frozen bundle is provisioned, `analyze()` **fails closed** with:
+    `{"status": "not_ready", "reason": "frozen_bundle_missing", "research_only": True}`.
+- **Inference Flow:**
+  1. Loads grayscale image via `backend_prep.load_gray(source)` (EXIF-upright, high-depth normalization, alpha compositing on black).
+  2. Applies deterministic evaluation preprocessing (`preprocess_eval` + `to_tensor`).
+  3. Runs TorchScript adapter on `DEVICE` (`cuda`, `mps`, or `cpu`).
+  4. Applies temperature scaling (`logit / temperature`), OOD distance threshold (`ood_limit`), and uncertainty band (`[uncertain_low, uncertain_high]`).
+  5. Maps decision to `out_of_distribution`, `uncertain`, `fracture_detected`, or `no_fracture_detected`.
+  6. Attaches `quality_report` and, for `fracture_detected`, optional `weak_saliency` (`heatmap` + `relative_native_xyxy` bounding box).
+  7. If `with_explanation=True`, passes the result to `llm_report.explain(result)`.
+
+### Candidate Model Families & Bakeoff Status
+
+From `reports/backbone_bakeoff.csv` and `PROJECT_STATE.md`:
+
+| Candidate | Family | Parameters | License | Status |
+|---|---|---|---|---|
+| `efficientnet_b0` | CNN (`timm`) | 4,008,829 | Apache-2.0 | `blocked_step4` (awaiting approved `runs/chosen_preset.json` & training approval) |
+| `convnext_tiny` | CNN (`timm`) | 27,820,897 | Apache-2.0 | `blocked_step4` |
+| `rad_resnet50` | CNN | 23,510,081 | MIT | `blocked_step4` |
+| `rad_densenet121` | CNN | 6,954,881 | MIT | `blocked_step4` |
+| `dinov2_vits14` | ViT | 21,629,185 | Apache-2.0 | `blocked_step4` |
+
+> **Training Freeze Notice:** Per `PROJECT_STATE.md`, v2 classifier training (`04_train_cls.ipynb`, `05_backbone_bakeoff.ipynb`, `05c_debias_experiments.ipynb`) is frozen until explicit approval; `09_evaluate.ipynb` remains locked behind `I_AM_DONE_TUNING=True`.
+
+---
+
+## Gemma 4 Plain-Language Explanation & API Key Setup
+
+Implemented in `ml/notebooks/12_llm_report.ipynb` and exported to `ml/scripts/llm_report.py`.
+
+### Model & Provider
+
+- **Provider:** OpenRouter (`https://openrouter.ai/api/v1`) via the `openai` Python SDK.
+- **Model Route:** Locked strictly to `google/gemma-4-31b-it:free` (`DEFAULT_MODEL`). Passing an unsuffixed `google/gemma-4-31b-it` maps to `:free`; requesting any other model or paid route returns `fallback_reason="free_model_required"` and uses the local deterministic template instead.
+
+### Configuring the Gemma 4 (`OPENROUTER_API_KEY`) Key
+
+1. Obtain an API key from [OpenRouter](https://openrouter.ai/).
+2. Add it to your **local, untracked** `.env` file at the repository root (never commit `.env` or put real keys in example files):
+
+```dotenv
+OPENROUTER_API_KEY="sk-or-v1-<your-openrouter-api-key>"
+LLM_MODEL="google/gemma-4-31b-it:free"
+
+# Optional cost tracking metadata (USD per 1M tokens)
+# LLM_PRICE_IN=0
+# LLM_PRICE_OUT=0
+```
+
+> **Security Reminder:** Never commit real API keys into `.env`, `env.example`, or notebooks. All `.env*` files and `env.example` are excluded in `.gitignore`.
+
+### Safety, Privacy & Fallback Guardrails
+
+- **Strict Allowlist (`sanitize()`):** Only sends `{decision, probability, uncertain, ood_flag, supported_range, quality_ok, findings (up to 3), model_version}` to OpenRouter. Image bytes, heatmaps, file paths, and patient/user identifiers are **never** transmitted.
+- **Response Validation (`validate()`):** Every Gemma 4 JSON response is checked against:
+  - Exact 4-key schema: `summary` (≤60 words), `confidence_note` (≤45 words), `limitations` (2–4 strings), `suggested_next_steps` (0–3 strings).
+  - Banned terms filter (blocks diagnostic claims like `"normal"`, `"ruled out"`, treatment/medication/surgery terms, invented anatomical or fracture-type terms, raw URLs/paths/tokens, and unmatched numbers).
+  - Mandatory inclusion of clinician-review and miss-fracture caveats, plus OOD/uncertainty/quality/heatmap-box caveats whenever applicable.
+- **Bounded Execution & Deterministic Fallback:**
+  - `explain(result, deadline_s=10)` enforces a shared 10-second monotonic deadline across up to 3 attempts and caps concurrency to 8 in-flight calls.
+  - Missing keys (`no_key`), OOD/invalid decisions (`rejected_ood`, `rejected_invalid`), timeouts, rate limits, or validation failures automatically fall back to `template_fallback()` (`source="template"`).
+  - Offline / no-network demo helper: `template_only(result)`.
+
+### Usage Examples
+
+**Python (Synchronous Pipeline):**
+
+```python
+from ml.scripts.pipeline import analyze
+from ml.scripts.llm_report import explain, template_only
+
+# 1. Image inference + Gemma 4 explanation
+result = analyze("path/to/xray.png", with_explanation=True)
+print(result["explanation"]["source"])      # "llm" or "template"
+print(result["explanation"]["text"])        # Plain-text 4-section report
+print(result["explanation"]["disclaimer"])  # Mandatory clinician review notice
+
+# 2. Offline deterministic explanation without network or API key
+offline = template_only(result)
+```
+
+**FastAPI Async Pattern (from [`reports/llm_integration.md`](reports/llm_integration.md)):**
+
+```python
+import asyncio
+from fastapi import FastAPI, File, UploadFile
+from ml.scripts.pipeline import analyze
+from ml.scripts.llm_report import explain, template_only
+
+@app.post("/api/v1/analyze")
+async def analyze_image(image: UploadFile = File(...)):
+    try:
+        result = await asyncio.to_thread(analyze, image.file, with_explanation=False)
+    finally:
+        await image.close()
+    try:
+        result["explanation"] = await asyncio.wait_for(
+            asyncio.to_thread(explain, result, deadline_s=10), timeout=12
+        )
+    except Exception:
+        result["explanation"] = template_only(result)
+    return result
+```
+
+---
+
+## Environment Configuration (`.env`)
+
+Preserve any existing local `.env` and never display or commit its contents. Configure only the server-side variables relevant to the services you run:
+
+| Variable | Default / Example | Component | Purpose |
+|---|---|---|---|
+| `APP_NAME` | `Veyra Orthopaedic Intelligence Platform` | Backend | FastAPI title |
+| `APP_ENV` | `development` | Backend | Environment label |
+| `API_V1_PREFIX` | `/api/v1` | Backend | API route prefix |
+| `SECRET_KEY` | `<random-32+-byte-secret>` | Backend | Application secret (replace default in production) |
+| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5432/veyra` | Database | Full DB URL (overrides `DB_*` parts if set) |
+| `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` | `localhost` / `5432` / `postgres` / `postgres` / `veyra` | Database | PostgreSQL connection parameters |
+| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `10` / `20` | Database | SQLAlchemy pool sizing |
+| `STORAGE_PROVIDER` | `local` (`s3`, `gcs`, `minio`, `local`) | Storage | Media storage backend |
+| `LOCAL_STORAGE_DIR` | `./storage_data` | Storage | Local storage root when `STORAGE_PROVIDER=local` |
+| `SIGNED_URL_EXPIRATION_SECONDS` | `900` | Storage | Presigned media URL TTL |
+| `VEYRA` | `/absolute/path/to/Veyra` | ML | Absolute checkout root (not `ml/`) |
+| `VEYRA_SPLITS_VERSION` | `v2` | ML | Active split release (`v2`; `v1` for historical replay only) |
+| `PYTORCH_ENABLE_MPS_FALLBACK` | `1` | ML | Apple Silicon MPS fallback |
+| `OPENROUTER_API_KEY` | `sk-or-v1-<your-key>` | Gemma 4 | OpenRouter API key for `llm_report.py` |
+| `LLM_MODEL` | `google/gemma-4-31b-it:free` | Gemma 4 | Free Gemma 4 model route |
+
+---
+
+## Installation, Running & Testing
+
+### 1. Environment setup
+
+Use the existing Python 3.11+ ML virtual environment (or create `.venv` first). Install the declared dependencies:
+
+```sh
+.venv/bin/python -m pip install -r requirements.txt
+# For the automated test suite:
+.venv/bin/python -m pip install -r requirements-test.txt
+```
+
+### 2. Local database, API and frontend
+
+```sh
+./bin/veyra-local
+```
+
+Open `http://127.0.0.1:8000/clinical` (or `/ui/` without React). The private local database persists between launches. For a separately managed PostgreSQL environment use the [deployment instructions](docs/workspace.md); the local launcher never migrates a remote database. A real prediction requires the approved frozen bundle, not a smoke checkpoint.
+
+### 3. Running Tests & Verification Scripts
 
 ```bash
-# Run all tests (uses SQLite in-memory — no PostgreSQL required)
+# Run pytest suite (uses isolated SQLite in-memory — no PostgreSQL required)
 python -m pytest tests/ -v
+
+# Individual verification scripts
+python verify_all.py
+python verify_security.py
+python verify_research.py
+python verify_academy.py
+python verify_backend_integration.py
 ```
-
-### Backend Project Structure
-
-```
-veyra/
-├── app/
-│   ├── main.py              # FastAPI application entry point
-│   ├── database.py          # Database engine and session config
-│   ├── models/              # SQLAlchemy ORM models
-│   ├── schemas/             # Pydantic request/response schemas
-│   ├── crud/                # Data access layer (CRUD operations)
-│   ├── services/            # Business logic layer
-│   └── routers/             # API route handlers
-├── alembic/                 # Database migration scripts
-├── database/                # SQL schema files
-├── tests/                   # pytest test suite
-├── alembic.ini              # Alembic configuration
-└── .env                     # Environment variables (not committed)
-```
-
-### Security
-
-- Role-based access control (RBAC) with six roles: `patient`, `researcher`, `medical_student`, `doctor`, `radiologist`, `administrator`
-- bcrypt password hashing
-- JWT token authentication
-- Append-only audit logging
-- Consent tracking with withdrawal handling
-- De-identification for research data
-- Parameterised database queries (SQLAlchemy ORM)
 
 ---
 
-## ML Research & Inference Pipeline
+## ML Research Protocol & Notebook Reference
 
-### ML layout and local settings
+### Frozen Evaluation & Split Protocol (`v2`)
 
-- `ml/notebooks/` holds the source notebooks; `ml/scripts/` holds their generated Python exports. Edit the notebooks rather than the exports. The old `notebooks/` and `scripts/` paths are relative symlinks, so existing commands, exports and `from scripts.pipeline import analyze` still work without a second copy.
-- Keep `data/`, `meta/private/`, `runs/`, `reports/`, `weights/` and `.venv/` at the checkout root. `.gitignore` excludes local settings, raw data, checkpoints, caches and private or generated reports; the aggregate bakeoff table and the Kaggle handoff guide are exceptions.
-- On a new checkout, copy `env.example` (or `.env.example`) to `.env` and set `VEYRA` to the **absolute checkout root**, not `ml/`. All `.env*` names are ignored, including local examples. The file holds settings, not datasets or model files. Leave `VEYRA_REMAINING_MINUTES` unset unless you know the actual budget. The explanation module loads private settings through `python-dotenv`; never display them.
+- **Current release: `data/splits_v2.csv`.** Kaggle train/validation are split by whole transform-invariant 16×16 pHash ≤28 **or** frozen ConvNeXt-Tiny cosine >.980 components, not patient IDs. Entire development components with any direct sealed-test link are quarantined. Prior `data/splits_v1.csv`, `data/splits.csv`, `data/geometry.csv`, and legacy 5-fold assignments are immutable.
+- `00_common.SPLITS_VERSION` defaults to `v2` (override `VEYRA_SPLITS_VERSION=v1` **for explicit historical reproduction only**). Current notebooks read `development_v2.csv` (4,641 train / 820 validation images across 193 validation groups) and `external_v2.csv`.
+- **Sealed Test & External Data Rules:** Only guarded `09_evaluate.ipynb` (behind `I_AM_DONE_TUNING=True`) may read joint manifests or the sealed Kaggle test cohort (506 images). Only Kaggle train is used for fitting; validation recall at ≥90% specificity selects checkpoints. Mendeley `Orginal` is report-only; `Augmented` is excluded everywhere.
+- **`09_evaluate.ipynb`:** Bootstraps by `group_id` (1,000 replicates with replacement), never by image.
+- **`00_common.ipynb` & `10_export.ipynb`:** `00_common.ipynb` is the source of truth for pixel decoding (`load_gray`, `preprocess_eval`, `preprocess_train`, `to_tensor`), quality flags, presets `A0`–`F`, and config serialization; `10_export.ipynb` exports `ml/scripts/config.py` and `ml/scripts/prep.py`.
 
-### Frozen evaluation and split protocol
+### Running Notebooks with Papermill
 
-- **Current release: `data/splits_v2.csv`.** Kaggle train/validation are split by whole transform-invariant 16×16 pHash ≤28 **or** frozen ConvNeXt-Tiny cosine >.980 components, not patient IDs. Quarantine entire development components with any direct sealed-test link. Never remove test cases. Prior `data/splits_v1.csv`, `data/splits.csv` (identical archive alias), `data/geometry.csv` and legacy 5-fold assignments are immutable; v1 results are not v2 holdout results.
-- `00_common.SPLITS_VERSION` defaults to `v2` (fresh-kernel override `VEYRA_SPLITS_VERSION=v1` **for explicit historical reproduction only**). Current notebooks use verified `development_v2.csv` and `external_v2.csv` projections. They never need sealed labels. Only guarded `09_evaluate` may read joint manifests or test pixels. The separate 02b protection pass makes hashes/frozen embeddings only; manifest publication preserves original sealed columns byte-for-byte. Neither authorizes scoring. Only Kaggle train is for fitting; validation recall at ≥90% specificity selects checkpoints. No selection/fitting on Mendeley `Orginal`; `Augmented` is excluded.
-- [Current tables and approval status](PROJECT_STATE.md) · [Progress report](reports/progress_report.md) · [V2 evidence](reports/regroup_v2/results.json). **Await approval before training.** Regenerate the release with `.venv/bin/papermill ml/notebooks/02b_regroup_splits.ipynb runs/out/02b-regroup-replay.ipynb -k veyra`; cached replay does not reopen test pixels. For a no-training data check run `04_train_cls` or `05_compare_variants` with `-p SPLIT_CHECK_ONLY True`. V2 run names are isolated from archived checkpoints. Older tables and example runs elsewhere in this README are historical unless explicitly marked split v2.
-- **`09_evaluate.ipynb`: bootstrap by `group_id`, never by image.** Resample whole groups with replacement, include every member with draw multiplicity, and freeze the model and thresholds before evaluation. Log seed, replicate count, group and image denominators, decode failures and percentile intervals. Apply the same cluster rule to Mendeley subtype recall. The tuning-complete guard defaults to false. Real evaluation additionally requires a frozen validation-selected, non-smoke bundle and an exclusive once-only claim.
-- `ml/notebooks/00_common.ipynb` is the source of truth for model pixels (`load_gray`, `preprocess_eval`, `preprocess_train`, `to_tensor`), quality flags, named presets and `save_cfg`/`load_cfg`. Model pixels are EXIF-upright, high-depth luminance is rescaled, transparency is composited on black, and ambiguous polarity stays unchanged. Only the historical pHash/probe reader `decode_gray` retains native release-v1 pixels; both use the same JPEG-only tolerance and restore Pillow’s setting. No reindexing, resplitting or sealed access is needed. `10_export.ipynb` generates backend copies.
-
-### Running the notebooks
-
-From the Veyra root: activate the project venv, load the local settings, and make the output directory. Each command starts a fresh kernel. Ordinary Jupyter **Restart Kernel and Run All Cells** is equivalent. Input notebooks retain compact outputs; executed Papermill copies and their parameter provenance go under `runs/out/`. The project kernel is named `veyra`; on a *new* machine, register its environment with `python -m ipykernel install --user --name veyra --display-name 'Veyra (.venv)'`. When launching a notebook that uses `%run ./00_common.ipynb`, pass `--cwd "$VEYRA/ml/notebooks"` to set the kernel working directory explicitly.
+From the project root, load `.env` and set `--cwd "$VEYRA/ml/notebooks"` when running notebooks that `%run ./00_common.ipynb`:
 
 ```sh
 source .venv/bin/activate
 set -a; . ./.env; set +a
 mkdir -p runs/out
-papermill ml/notebooks/00_common.ipynb         runs/out/00.ipynb
-papermill ml/notebooks/01_build_index.ipynb    runs/out/01.ipynb
-papermill ml/notebooks/02_make_splits.ipynb    runs/out/02.ipynb -p FOLDS 5
-papermill ml/notebooks/03_shortcut_checks.ipynb runs/out/03.ipynb
+
+papermill ml/notebooks/00_common.ipynb          runs/out/00.ipynb -k veyra
+papermill ml/notebooks/01_build_index.ipynb     runs/out/01.ipynb -k veyra
+papermill ml/notebooks/02_make_splits.ipynb     runs/out/02.ipynb -k veyra -p FOLDS 5
+papermill ml/notebooks/03_shortcut_checks.ipynb runs/out/03.ipynb -k veyra
 papermill ml/notebooks/03b_border_inspect.ipynb runs/out/03b-train.ipynb -k veyra -p SMOKE False -p SEED 42
-papermill ml/notebooks/04_train_cls.ipynb      runs/out/04.ipynb -p BACKBONE efficientnet_b0 -p SMOKE True
-papermill ml/notebooks/05_compare_variants.ipynb runs/out/05.ipynb -p SMOKE True
-papermill ml/notebooks/10_export.ipynb         runs/out/10.ipynb
-papermill ml/notebooks/08_pipeline.ipynb       runs/out/08.ipynb
-papermill ml/notebooks/09_evaluate.ipynb       runs/out/09-locked.ipynb
+papermill ml/notebooks/04_train_cls.ipynb       runs/out/04.ipynb -k veyra -p BACKBONE efficientnet_b0 -p SMOKE True
+papermill ml/notebooks/05_compare_variants.ipynb runs/out/05.ipynb -k veyra -p SMOKE True
+papermill ml/notebooks/10_export.ipynb          runs/out/10.ipynb -k veyra
+papermill ml/notebooks/08_pipeline.ipynb        runs/out/08.ipynb -k veyra
+papermill ml/notebooks/12_llm_report.ipynb      runs/out/12.ipynb -k veyra
+papermill ml/notebooks/09_evaluate.ipynb        runs/out/09-locked.ipynb -k veyra
 ```
 
-**The last command should fail with `PermissionError`, before reading the sealed roster.** Do not unlock it just to get a green run. A separate, empty-data fixture was used to exercise all evaluation cells; its executed copy is `runs/out/09-fixture.ipynb`. It is not a test-set result.
+> `09_evaluate.ipynb` should fail with `PermissionError` by default before reading the sealed roster. Do not set `I_AM_DONE_TUNING=True` until tuning is frozen and a non-smoke validation-selected bundle exists.
 
-Historical replay and training command reference (not authorization to run; smoke remains the default):
+### Preprocessing Presets (`A0`–`F`)
 
-```sh
-papermill ml/notebooks/01_build_index.ipynb runs/out/01-release.ipynb -p SMOKE False
-papermill ml/notebooks/02_make_splits.ipynb runs/out/02-release.ipynb -p SMOKE False -p FOLDS 5
-papermill ml/notebooks/03_shortcut_checks.ipynb runs/out/03-release.ipynb -p SMOKE False
-papermill ml/notebooks/04_train_cls.ipynb runs/out/04-staged-full.ipynb -p BACKBONE efficientnet_b0 -p SMOKE False -p NAME eff_b0_A_full
-# Explicit full run only; the preset names resolve in common:
-papermill ml/notebooks/05_compare_variants.ipynb runs/out/05-full.ipynb -p SMOKE False -p EPOCHS 6 -p MAX_MINUTES 25 -p VARIANTS_CONFIRMED True
-# Final evaluation only, after the owner freezes tuning and provisions weights/frozen/bundle.json:
-papermill ml/notebooks/09_evaluate.ipynb runs/out/09-final.ipynb -p SMOKE False -p I_AM_DONE_TUNING True
-```
+- `A0`: Grayscale resize (letterbox) without CLAHE.
+- `A`: Native CLAHE (clip 2.0, grid 8×8) + letterbox.
+- `B`: Removes 10% from each edge before CLAHE (train and eval).
+- `C`: Evaluation matches `A`; training drops 10% border (`p=0.5`) and takes a random resized crop (60–100% area).
+- `D`: Removes qualifying native dark strips, stretches to 224×224, applies CLAHE; training adds blur/aspect jitter/one-sided bar.
+- `F`: Geometry/artefact mitigation — crops outer contiguous low-variance (`std < 6`) strips when `≥8%` deep, stretches, applies circle mask to every image, and uses deterministic CLAHE evaluation with label-independent train augmentation.
 
-All notebooks default to **`SEED = 42`**. `03b_border_inspect.ipynb` is the decision-facing, **assigned-train-only** framing audit. It writes the [full illustrated report](reports/border_inspect/report.md), class means, signed difference, four side profiles, 16 examples per label, every native file size and aspect ratio, and per-image heuristic flags. The older `03_border_inspect.ipynb` is a historical train/val contact sheet, not an input to this analysis.
+### Cluster-Aware Shortcut Reporting & Debiasing (`03d`, `03e`, `05c`)
 
-For a no-training parity replay, run `02_make_splits.ipynb` and `03_shortcut_checks.ipynb` with `-p SMOKE False -p SEED 42 -p PARITY_ONLY True`. These modes never rewrite the manifests or prior experiment outputs. `02` reassigns from development metadata in memory; `03` uses only cached features and the already selected checkpoints. [Parity and restart report](reports/notebook_parity_seed42/report.md) · [Split proof](reports/notebook_parity_seed42/split.json) · [probe proof](reports/notebook_parity_seed42/probes.json) · [pause/resume hashes](reports/notebook_parity_seed42/pause_resume.json).
-
-To exercise a short pause: run `03b` in smoke mode with a new `RUN_ID`, `-p BLOCK_SIZE 32 -p PAUSE_AFTER_BLOCKS 1`. Rerun the same cohort and `RUN_ID` with `-p PAUSE_AFTER_BLOCKS 0`; completed blocks are validated and reused. An independent `RUN_ID` verifies an uninterrupted control. Partial runs publish no final figures or class rates.
-
-`02` in full mode writes development-only and external-only projections. Its default `FOLDS=0` leaves the five-fold alternative untouched. Seed **42** preserves the published split. `01` refuses changed inputs instead of redoing the sealed leakage screen; this is a reproduction of the pinned data release, not an indexer for a new dataset.
-
-`04` now uses **timm** and the staged EMA protocol below. The following torchvision timing/checkpoint details describe legacy `05` and historical `04` artifacts only. Per-epoch seconds include image preprocessing, training, validation and device synchronization, not checkpoint serialization, bootstrap or external reporting. `last.pt` records the batch cursor and optimizer on a clean time limit; `epoch-NNN.pt` and `best.pt` refer only to completed epochs. Rerun with `RESUME=True` (default). A completed run is not silently retrained. Use a new `RUN_NAME` if you change its cohort, seed or preprocessing. GPU warm-up can make one-epoch timings incomparable. In `05`, each invocation uses at most `MAX_MINUTES` per variant, and a persistent per-variant ledger imposes a **25-minute total ceiling across resumes**, including reporting. A safe stop may take one in-flight batch and an atomic checkpoint write. A reserved interval interrupted by a dead kernel is charged conservatively; restarting does not grant a fresh budget.
-
-`05` uses the same Kaggle cohort, initial weights, seed, order and optimizer for A/B/C. It commits validation-only checkpoint/threshold selection before requesting external data; smoke never selects a winner. The confirmed A/B/C presets live only in `00_common`; v2 uses new run names. Previous `runs/compare-variants-smoke` timings and checkpoints belong to obsolete provisional transforms, not these recipes. `PREP_ONLY=True` in `04` or `05` verifies both transform routes without training or evaluating external images. External intervals are positive-case recall only, overall and by subtype, with whole-group resampling. No specificity or AUROC is estimated from Mendeley.
-
-`08_pipeline.ipynb` is the source of truth for `ml/scripts/pipeline.py`; `10_export.ipynb` exports `ml/scripts/config.py` and `ml/scripts/prep.py` from tagged cells in `00_common.ipynb` using nbconvert. All new Python workflows belong in `ml/notebooks/`; these three generated backend modules are the only exceptions. `from ml.scripts.pipeline import analyze` fails closed with `status='not_ready'` without a real frozen bundle. The synthetic API fixture is not a trained or validated deployment model. No annotated detector or frozen ensemble is supplied by this stage.
-
-### Preprocessing presets and visual check
-
-`get_preset("A0" | "A" | "B" | "C" | "D")` returns an immutable `PrepConfig`. A0 uses grayscale without CLAHE; A enables native CLAHE (clip 2.0, grid 8×8). B removes 10% from **each** native edge before CLAHE during both training and evaluation. C shares A’s exact evaluation bytes; training additionally drops the outer 10% with probability 0.5 and takes a random resized crop of 60–100% of native area, preserving aspect ratio. All training presets use the same bounded light augmentation; there is no vertical flip. `to_tensor` applies ImageNet channel scaling after the 224×224 RGB pixel transform. Pass a local seed or `random.Random` via `rng=` to reproduce a training draw.
-
-A conservative display heuristic inverts only if at least 75% of the outer 5% rim is at least 190/255 and its median is at least 35 brighter than the central-half median. `quality_report` records brightness, contrast, Laplacian variance and `low_quality` reasons; it does not diagnose or automatically exclude images. See the notebook for the fixed thresholds. `save_cfg(cfg, directory)` and `load_cfg(directory)` use `prep_config.json`; version-matched backend inference always uses the evaluation path.
-
-From the project root, run the gallery and all decoder, deterministic-evaluation, and config round-trip checks:
-
-```sh
-PYTORCH_ENABLE_MPS_FALLBACK=1 .venv/bin/papermill ml/notebooks/00_common.ipynb runs/out/00-preprocessing.ipynb -k veyra -p SMOKE True -p SEED 42
-```
-
-[Before/after gallery](reports/preprocessing_presets.png) · [Verification, configs and sample provenance](runs/preprocessing-v2/seed-42/). The Mendeley C-train tile is a visual demonstration only, not a training input. Loading common from another notebook never opens this gallery’s data.
-
-#### Native geometry and preset D
-
-[`data/geometry.csv`](data/geometry.csv) contains exactly one metadata row in the original released joint-manifest order. Nothing in the index or original images is reordered or changed. `clean_stratum = is_native_224 AND NOT has_black_padding`. `03b` and D use the same rule: consecutive edge scanlines, each ≥95% pixels ≤12/255, covering ≥ceil(10% of that dimension), and ≥25% of the central half >32/255. See the [clean image and distinct-group counts](reports/geometry_clean_counts.csv) and [coverage / cache receipt](runs/geometry-v1/receipt.json). Group support counts a group once if it has any clean image. These are descriptive fields, not selection evidence.
-
-A0/A/B/C explicitly record `resize_mode: letterbox` and preserve their previous pixels. D removes only qualifying native dark strips, directly stretches to 224×224, then applies CLAHE. During training only, both classes receive A's light augmentation, random down/up blur (p=.30, linear scale .50–1), centered aspect jitter (.85–1.15) and an independent one-sided bar (p=.20, depth 5–15%). D removes *added letterbox* cues but cannot remove every acquisition cue. [Seven before/after pairs](reports/geometry_d/before_after.png) · [Samples, seeds, crop boxes and individual PNGs](reports/geometry_d/samples.json) · [All preset self-tests](runs/preprocessing-v2/seed-42/verification.json).
-
-```sh
-# Only if a geometry cache needs to be prepared for this authorized frozen release.
-# A completed cache is verified without opening the joint manifest or any source image.
-PYTORCH_ENABLE_MPS_FALLBACK=1 .venv/bin/papermill ml/notebooks/09_evaluate.ipynb runs/out/09-geometry-only.ipynb -k veyra -p SMOKE False -p SEED 42 -p GEOMETRY_METADATA_ONLY True
-# Normal full self-test, counts and galleries. Does NOT open test pixels.
-PYTORCH_ENABLE_MPS_FALLBACK=1 .venv/bin/papermill ml/notebooks/00_common.ipynb runs/out/00-geometry-D.ipynb -k veyra -p SMOKE False -p SEED 42
-```
-
-The metadata-only branch forbids `I_AM_DONE_TUNING=True`; it cannot run inference or create the once-only model evaluation claim. Mendeley `Augmented` is never a geometry or gallery input. The single Mendeley `Orginal` D example is eval-view illustration only.
-
-#### Staged single-classifier training (`04`)
-
-`04_train_cls.ipynb` supersedes the old single-classifier workflow; there is no hand-maintained `train_cls.py`. Its source of split assignments is the hash-verified `data/development.csv` projection of `data/splits.csv`, joined to cached geometry only for those paths. No test or Mendeley pixels are read. A single spawn-based DataLoader uses two CPU workers by default and the model transforms generated by `10_export.ipynb` from `00_common.ipynb`.
-
-* Default smoke: EfficientNet-B0, preset A, `SEED=42`, **160 train + 40 validation**, one epoch training just the head. On a fresh checkout the default name is `eff_b0_A`; if that name contains the historical v1 checkpoint, the notebook prints the v2 destination (`runs/ema_v2_eff_smoke/`) and leaves v1 intact. Use a **new NAME** for a different schedule. `STAGES` is a count; zero epoch counts skip stages. Stage 2 opens the final two residual blocks plus projection/head, stage 3 the entire backbone. Importing `00_common` does not fit a model.
-* Fix stage-1 head LR 1e-3; stage-2 head LR `BASE_LR=2e-4` with per-block ×0.7; stage-3 head LR 5e-5 with ×0.75. AdamW (wd .05), clip norm 1, smoothed BCE (.05), cosine by stage, inverse-frequency weighted replacement sampling; FP32 on MPS, AMP only on CUDA. All `04` backbones use parameter EMA with `min(.999,(1+step)/(10+step))` (successful updates, starting at 1, continuous across stages/resumes). Copy online buffers including BatchNorm state after each update. Online and EMA both validate in eval mode on the same tensors. OOM retries from the last committed state with half the batch, never with a half-applied optimizer update.
-* `best.pt` holds the EMA selected on **full** validation recall at specificity ≥90% (earliest tie). `last.pt` also contains the online model, optimizer, AMP state and batch cursor for resume. `log.csv` reports full and clean empirical ROC operating points, F1 at probability .5 and smoothed BCE. `val_preds.npz` contains best-EMA original-view logits, binary labels, group IDs, relative paths and clean flags. `metrics.json` contains 1,000 group-bootstrap 95% intervals, shortcut warnings and effective batch. These are not calibrated or clinical estimates.
-* `training_steps.csv` records the first 300 actual minibatch losses and training-batch AUROCs (or all steps of shorter runs). Each `epoch-NNN-preds.npz` retains both models’ validation logits; `epoch-NNN-checks.json` records tensor moments, optimizer coverage, head changes and buffer/eval checks. `log.csv` contains paired group-bootstrap validation AUROC intervals and training-group BCE intervals per epoch. V1 remains readable for inference, not for v2 training resume.
-* In a notebook that loaded `00_common`, use `m=load_model(run_dir)` then `m.predict(images, tta=True)` or `predict(images, tta=True)`. Output is sigmoid of the mean original/hflip logits. Use `tta=False` for comparison to validation predictions.
-
-```sh
-.venv/bin/papermill ml/notebooks/04_train_cls.ipynb runs/out/04-staged-smoke.ipynb -k veyra
-.venv/bin/papermill ml/notebooks/04_train_cls.ipynb runs/out/04-staged-full.ipynb -k veyra -p SMOKE False -p NAME eff_b0_A_full
-# Reproduce the original all-unfrozen benchmark with the corrected EMA. Do not overwrite v1 runs.
-.venv/bin/papermill ml/notebooks/04_train_cls.ipynb runs/out/04-ema-v2-eff-match-s3.ipynb -k veyra -p SMOKE False -p EPOCHS_PER_STAGE 0,0,1 -p NAME ema_v2_eff_match_s3 -p BATCH 32
-.venv/bin/papermill ml/notebooks/04_train_cls.ipynb runs/out/04-ema-v2-conv-match-s3.ipynb -k veyra -p SMOKE False -p BACKBONE convnext_tiny -p EPOCHS_PER_STAGE 0,0,1 -p NAME ema_v2_conv_match_s3 -p BATCH 16
-# Separate full 1/1/1 investigation; compile the report from already-saved results without training or opening images.
-.venv/bin/papermill ml/notebooks/04_train_cls.ipynb runs/out/04-ema-v2-full.ipynb -k veyra -p SMOKE False -p EPOCHS_PER_STAGE 1,1,1 -p NAME ema_v2_eff_111_A
-.venv/bin/papermill ml/notebooks/04_train_cls.ipynb runs/out/04-ema-v2-report.ipynb -k veyra -p REPORT_ONLY True
-```
-
-[EMA diagnosis and per-epoch 95% intervals](reports/ema_debug/report.md) · [v2 hard-kill/resume proof](reports/ema_debug/kill_resume.json) · [historical v1 interruption proof](reports/staged_classifier/kill_resume.json). `MAX_MINUTES` is per invocation; a paused run resumes under the same NAME, and incompatible configs cannot overwrite existing results.
-
-#### Rotation-robust split candidates (`02c`; not an active release)
-
-[`02c_regroup_v3.ipynb`](ml/notebooks/02c_regroup_v3.ipynb) compares **all** S = 0.95, 0.97, 0.98 on the original 8,913-image development pool. It uses the maximum over every pair of 24 median-masked orientation embeddings, the undirected union of top-5 links and all v2 links, and capped agglomerative groups which cannot break a v2 component. Only 09 can screen sealed data. Inspect the [gate report](reports/regroup_v3/summary.md), [component cuts](reports/regroup_v3/agglomerative_cuts.json), and [removal counts](reports/regroup_v3/removal.csv). If any setting removes **more than 45%**, there is no new split or real v3 validation result. If all pass, `data/splits_v3.csv` distinguishes the three candidates by `similarity_threshold`; no threshold is selected and the active reader remains v2.
-
-```sh
-HF_HUB_OFFLINE=1 VEYRA_SPLITS_VERSION=v2 .venv/bin/papermill ml/notebooks/02c_regroup_v3.ipynb runs/out/02c-regroup-v3-smoke.ipynb -k veyra -p SMOKE True --no-progress-bar
-HF_HUB_OFFLINE=1 VEYRA_SPLITS_VERSION=v2 .venv/bin/papermill ml/notebooks/02c_regroup_v3.ipynb runs/out/02c-regroup-v3-full.ipynb -k veyra --no-progress-bar
-```
-
-Each checked development feature tile is resumable. A completed sealed-screen receipt is reused without opening sealed pixels again. Neither command scores the test or changes v1/v2.
+- `03d_class_structure.ipynb` / `03e_within_cluster_check.ipynb` assign validation/test images to frozen `k=16` train centroids without cohort labels and report overall AUROC, cluster-prior AUROC, within-cluster adjusted AUROC (clusters with ≥10 per label), mixed-wrist adjusted AUROC (`07/12/03/04/06`), and gain over cluster prior (`"beyond cluster prior"` requires adjusted lower 95% CI `> 0.60`).
+- `05c_debias_experiments.ipynb` is configured (not run; awaiting explicit approval) for `M0` (Preset A), `M1` (Preset F), `M2` (Preset F + cluster-balanced weights capped at 5× median), and `M3` (Preset F on mixed clusters only) with EfficientNet-B0 (`2/3/3` stage epochs, 25-minute invocation cap, `SEED=42`).
 
 ---
 

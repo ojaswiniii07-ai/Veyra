@@ -4,7 +4,8 @@ Veyra Platform - Research Submission & Annotation Correction Models
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, Boolean, ForeignKey, DateTime, Text, Enum as SAEnum, CheckConstraint
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy.dialects.postgresql import UUID
+from app.database import JSONDocument
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -30,7 +31,7 @@ class ResearchSubmission(Base):
     
     # Study details and permitted data usage scope
     research_purpose = Column(String(500), nullable=False)
-    permitted_data_usage = Column(JSONB, nullable=False, default=dict)
+    permitted_data_usage = Column(JSONDocument, nullable=False, default=dict)
     consent_status = Column(
         SAEnum(ConsentStatus, name="consent_status", native_enum=True), 
         nullable=False, 
@@ -81,8 +82,8 @@ class AnnotationCorrection(Base):
     
     previous_classification = Column(String(100), nullable=True)
     corrected_classification = Column(String(100), nullable=False)
-    previous_annotations = Column(JSONB, nullable=True)
-    corrected_annotations = Column(JSONB, nullable=False)
+    previous_annotations = Column(JSONDocument, nullable=True)
+    corrected_annotations = Column(JSONDocument, nullable=False)
     correction_reason = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 

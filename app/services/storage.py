@@ -7,6 +7,7 @@ import os
 import hmac
 import hashlib
 import time
+from pathlib import Path
 from typing import BinaryIO, Tuple
 from urllib.parse import urlencode
 
@@ -64,12 +65,16 @@ class StorageService:
         file_size = len(data)
         
         # Local development / private filesystem storage
-        bucket_dir = os.path.join(self.base_storage_dir, bucket)
-        file_path = os.path.join(bucket_dir, object_key.replace("/", os.sep))
-        os.makedirs(os.path.dirname(file_path), exist_ok=True)
-
-        with open(file_path, "wb") as f:
-            f.write(data)
+        file_path = self._object_path(bucket, object_key)
+        file_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # Never overwrite an existing object; clean up a partial write on failure.
+        fd = os.open(file_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, 'wb') as f:
+                f.write(data)
+        except BaseException:
+            file_path.unlink(missing_ok=True)
+            raise
 
         storage_uri = f"{self.provider}://{bucket}/{object_key}"
         return file_size, checksum, storage_uri
@@ -161,13 +166,26 @@ class StorageService:
 
     def retrieve_file_bytes(self, bucket: str, object_key: str) -> bytes:
         """Reads file payload from private storage."""
-        bucket_dir = os.path.join(self.base_storage_dir, bucket)
-        file_path = os.path.join(bucket_dir, object_key.replace("/", os.sep))
+        file_path = self._object_path(bucket, object_key)
         
         if not os.path.exists(file_path):
             raise FileNotFoundError(f"Object {object_key} not found in bucket {bucket}")
 
         with open(file_path, "rb") as f:
             return f.read()
+
+    def _object_path(self, bucket: str, object_key: str) -> Path:
+        root = Path(self.base_storage_dir).resolve()
+        if not bucket or Path(bucket).name != bucket or bucket in ('.', '..'):
+            raise ValueError('Invalid private bucket.')
+        directory = (root / bucket).resolve()
+        path = (directory / object_key).resolve()
+        if directory.parent != root or directory not in path.parents:
+            raise ValueError('Invalid private storage reference.')
+        return path
+
+    def discard_new_object(self, bucket: str, object_key: str) -> None:
+        """Compensate for a failed DB transaction, only on its newly generated object key."""
+        self._object_path(bucket, object_key).unlink(missing_ok=True)
 
 storage_service = StorageService()

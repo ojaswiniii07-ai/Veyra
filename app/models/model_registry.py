@@ -5,7 +5,8 @@ Tracks versions, training provenance, and deployment lifecycles for orthopaedic 
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, DateTime, Enum as SAEnum, UniqueConstraint
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy.dialects.postgresql import UUID
+from app.database import JSONDocument
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -19,7 +20,7 @@ class MLModel(Base):
     model_version = Column(String(50), nullable=False, index=True)
     training_dataset = Column(String(255), nullable=True)
     trained_at = Column(DateTime(timezone=True), nullable=True)
-    evaluation_metrics = Column(JSONB, nullable=True)
+    evaluation_metrics = Column(JSONDocument, nullable=True)
     deployment_status = Column(
         SAEnum(DeploymentStatus, name="deployment_status", native_enum=True),
         nullable=False,

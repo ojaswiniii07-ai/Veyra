@@ -95,6 +95,13 @@ class CaseStudyLinkPaperRequest(BaseModel):
 # Case Study Responses
 # -------------------------------------------------------------
 
+class PublishedCaseCard(BaseModel):
+    id: uuid.UUID
+    title: str
+    anatomical_region: str
+    reviewed_case_description: Optional[str] = None
+
+
 class CaseStudyResponse(BaseModel):
     """
     Complete Veyra Academy Educational Case Study Response.

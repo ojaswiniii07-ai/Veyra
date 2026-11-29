@@ -76,7 +76,7 @@ def review_patient_deletion(
         if retention_date > datetime.now(timezone.utc):
             result.retention_until = retention_date
             result.add_blocker(
-                f"Legal/regulatory retention obligation until {retention_date.isoformat()}. "
+                f"Statutory data retention period active until {retention_date.isoformat()}. "
                 "Cannot delete before this date."
             )
 

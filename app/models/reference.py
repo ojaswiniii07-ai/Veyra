@@ -5,7 +5,8 @@ Supports training, validation, and testing categorisation with zero patient leak
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, Boolean, ForeignKey, DateTime, Text, Enum as SAEnum
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy.dialects.postgresql import UUID
+from app.database import JSONDocument
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -20,7 +21,7 @@ class ReferenceDataset(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     dataset_name = Column(String(255), nullable=False, unique=True, index=True)
     dataset_source = Column(String(500), nullable=False)  # Provenance institution, consortium, or study
-    licensing = Column(JSONB, nullable=False)  # License terms, permitted usages, commercial permissions
+    licensing = Column(JSONDocument, nullable=False)  # License terms, permitted usages, commercial permissions
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(
         DateTime(timezone=True), 
@@ -54,7 +55,7 @@ class ReferenceImage(Base):
     # Normal vs. Fracture-Positive Reference Labeling
     is_fracture_positive = Column(Boolean, nullable=False, default=False, index=True)
     fracture_classification = Column(String(100), nullable=True, index=True)  # Ground-truth class or "normal"
-    expert_annotations = Column(JSONB, nullable=True)  # Bounding boxes, keypoints, segmentation masks
+    expert_annotations = Column(JSONDocument, nullable=True)  # Bounding boxes, keypoints, segmentation masks
     
     # ML Partitioning
     dataset_split = Column(SAEnum(DatasetSplit, name="dataset_split", native_enum=True), nullable=False, index=True)
@@ -71,7 +72,7 @@ class ReferenceImage(Base):
     verified_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     verified_at = Column(DateTime(timezone=True), nullable=True)
     
-    annotation_metadata = Column(JSONB, nullable=True)
+    annotation_metadata = Column(JSONDocument, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(
         DateTime(timezone=True), 
@@ -96,7 +97,7 @@ class DatasetModificationHistory(Base):
     action = Column(String(100), nullable=False, index=True)  # ENTRY_PROMOTED, SPLIT_ASSIGNED, LABEL_VERIFIED, etc.
     actor_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     entry_id = Column(UUID(as_uuid=True), ForeignKey("reference_images.id", ondelete="SET NULL"), nullable=True)
-    details = Column(JSONB, nullable=False, default=dict)
+    details = Column(JSONDocument, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), index=True)
 
     # Relationships

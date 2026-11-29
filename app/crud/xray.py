@@ -23,7 +23,8 @@ def create_xray_record(
     file_bytes: bytes,
     original_filename: str,
     image_metadata: Optional[Dict[str, Any]] = None,
-    actor_id: Optional[str] = None
+    actor_id: Optional[str] = None,
+    *, commit: bool = True,
 ) -> Xray:
     """
     Uploads raw X-ray binary data to private object storage,
@@ -36,7 +37,8 @@ def create_xray_record(
     bucket = storage_service.determine_bucket_for_category(category.value)
     
     # Secure, partitioned object key
-    sanitized_filename = f"{xray_id}_{original_filename.replace(' ', '_')}"
+    suffix = original_filename.replace('\\', '/').rsplit('/', 1)[-1].replace(' ', '_')
+    sanitized_filename = f"{xray_id}_{suffix}"
     object_key = storage_service.build_object_key(
         category=category.value,
         subfolder=str(patient_id or "unassigned"),
@@ -97,8 +99,9 @@ def create_xray_record(
     )
 
     db.add(xray)
-    db.commit()
-    db.refresh(xray)
+    if commit:
+        db.commit()
+        db.refresh(xray)
     return xray
 
 def get_xray_by_id(db: Session, xray_id: uuid.UUID) -> Optional[Xray]:

@@ -5,7 +5,8 @@ Catalogue of supporting scientific and medical literature.
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, SmallInteger, DateTime
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy.dialects.postgresql import UUID
+from app.database import JSONDocument
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -15,7 +16,7 @@ class ResearchPaper(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     title = Column(String(500), nullable=False)
-    authors = Column(JSONB, nullable=False, default=list)  # List of authors for cross-dialect compatibility
+    authors = Column(JSONDocument, nullable=False, default=list)  # List of authors for cross-dialect compatibility
     doi = Column(String(100), unique=True, nullable=True, index=True)
     publication_year = Column(SmallInteger, nullable=True, index=True)
     journal = Column(String(255), nullable=True)

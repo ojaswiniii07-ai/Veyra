@@ -131,7 +131,7 @@ import math
 import random
 import tempfile
 import cv2
-from PIL import ImageEnhance
+from PIL import ImageEnhance, ImageFilter
 
 @dataclass(frozen=True)
 class PrepConfig:
@@ -156,6 +156,7 @@ class PrepConfig:
     aspect_jitter_range: tuple[float,float] | None = None
     black_bar_p: float = 0.0
     black_bar_depth: tuple[float,float] = (0.05,0.15)
+    f_mode: bool = False
 
     def __post_init__(self):
         if type(self.clahe) is not bool or type(self.light_aug) is not bool: raise ValueError('clahe and light_aug must be booleans.')
@@ -166,10 +167,11 @@ class PrepConfig:
             if not 0 <= getattr(self,key) < .5: raise ValueError('The border fraction is per edge and must be in [0,.5).')
         if self.resize_mode not in ('letterbox','stretch') or type(self.auto_crop_black_padding) is not bool: raise ValueError('Invalid resize or padding policy.')
         if self.resize_mode=='letterbox' and (self.auto_crop_black_padding or self.down_up_p or self.black_bar_p or self.aspect_jitter_range is not None): raise ValueError('D geometry operations require direct stretch.')
-        if self.resize_mode=='stretch' and (self.border_crop_pct or self.border_dropout_p or self.rrc_scale is not None): raise ValueError('Do not mix native A/B/C crops with the D path.')
+        if self.resize_mode=='stretch' and (self.border_crop_pct or self.border_dropout_p or self.rrc_scale is not None): raise ValueError('Do not mix native A/B/C crops with the D/F path.')
         for key in ('border_dropout_p','hflip_p','down_up_p','black_bar_p'):
             if not 0 <= getattr(self,key) <= 1: raise ValueError('Invalid probability: '+key)
-        if not (0 <= self.rotate_deg <= 10 and 0 <= self.brightness <= .2 and 0 <= self.contrast <= .2): raise ValueError('Exceeds the light-augmentation limits.')
+        if type(self.f_mode) is not bool: raise ValueError('f_mode must be boolean.')
+        if not self.f_mode and not (0 <= self.rotate_deg <= 10 and 0 <= self.brightness <= .2 and 0 <= self.contrast <= .2): raise ValueError('Exceeds the light-augmentation limits.')
         for key, lower, upper in [('scale_range',.9,1.1),('rrc_scale',0.,1.),('down_up_scale',.5,1.),('aspect_jitter_range',.85,1.15),('black_bar_depth',.05,.15)]:
             val=getattr(self,key)
             if key in ('rrc_scale','aspect_jitter_range') and val is None: continue
@@ -182,10 +184,11 @@ _A = PrepConfig(clahe=True)
 PRESETS = MappingProxyType({'A0': PrepConfig(), 'A': _A, 'B': replace(_A,border_crop_pct=.10),
                            'C': replace(_A,border_dropout_p=.5,border_dropout_pct=.10,rrc_scale=(.6,1.)),
                            'D': replace(_A,resize_mode='stretch',auto_crop_black_padding=True,down_up_p=.3,
-                                        down_up_scale=(.5,1.),aspect_jitter_range=(.85,1.15),black_bar_p=.2,black_bar_depth=(.05,.15))})
+                                        down_up_scale=(.5,1.),aspect_jitter_range=(.85,1.15),black_bar_p=.2,black_bar_depth=(.05,.15)),
+                           'F': PrepConfig(clahe=True,resize_mode='stretch',f_mode=True,rotate_deg=180.,scale_range=(1.,1.),brightness=.4,contrast=.4)})
 
 def get_preset(name, *, img_size=224):
-    if name not in PRESETS: raise ValueError('Preset must be one of A0, A, B, C, D.')
+    if name not in PRESETS: raise ValueError('Preset must be one of A0, A, B, C, D, F.')
     return replace(PRESETS[name], img_size=img_size)
 
 @contextmanager
@@ -402,4 +405,46 @@ class DevelopmentDraws:
 def cls_worker_init(worker_id):
     # Torch sets CPU workers to one thread. Do not fan out OpenCV threads inside each worker.
     cv2.setNumThreads(1)
+
+
+# The notebook and backend share exactly the same F preprocessing; gallery/data access is not exported.
+def _f_pad_box(g):
+    a=np.asarray(_gray_only(g)); h,w=a.shape
+    def run(lines,n):
+        good=np.asarray([float(x.std())<6. for x in lines]); bad=np.flatnonzero(~good); d=int(bad[0]) if bad.size else len(good)
+        return d if d>=math.ceil(.08*n) else 0
+    t,b,l,r=run(a,h),run(a[::-1],h),run(a.T,w),run(a.T[::-1],w)
+    return (l,t,w-r,h-b) if l<w-r and t<h-b else (0,0,w,h)
+
+def _f_circle(g):
+    a=np.asarray(g).copy(); n=a.shape[0]; y,x=np.ogrid[:n,:n]; c=(n-1)/2.; a[(x-c)**2+(y-c)**2>(n/2.)**2]=0
+    return Image.fromarray(a)
+
+def _f_eval(gray,cfg):
+    g=_gray_only(gray).crop(_f_pad_box(gray)).resize((cfg.img_size,cfg.img_size),Image.Resampling.BILINEAR)
+    return _f_circle(_apply_clahe(g,cfg)).convert('RGB')
+
+_preprocess_eval_base=preprocess_eval; _preprocess_train_base=preprocess_train
+def preprocess_eval(gray,cfg):
+    return _f_eval(gray,cfg) if cfg.f_mode else _preprocess_eval_base(gray,cfg)
+
+def _f_erase(g,rng):
+    a=np.asarray(g).copy(); n=a.shape[0]; y,x=np.ogrid[:n,:n]; peripheral=np.maximum(abs(x-(n-1)/2),abs(y-(n-1)/2))>.30*n
+    q=np.quantile(a,.99); mask=(a>=q)&peripheral
+    # Connected bright peripheral pixels are replaced with the local 15x15 median.
+    med=cv2.medianBlur(a,15); a[mask]=med[mask]; return Image.fromarray(a),int(mask.sum())
+
+def preprocess_train(gray,cfg,*,rng=None):
+    if not cfg.f_mode:return _preprocess_train_base(gray,cfg,rng=rng)
+    from torchvision.transforms import functional as TF, InterpolationMode
+    rng=random if rng is None else random.Random(rng) if isinstance(rng,int) else rng; g=_f_eval(gray,cfg).convert('L')
+    angle=rng.uniform(0.,360.); g=TF.rotate(g,angle,interpolation=InterpolationMode.BILINEAR,fill=0); flip=rng.random()<.5
+    if flip:g=ImageOps.mirror(g)
+    erased=0
+    if rng.random()<.5:g,erased=_f_erase(g,rng)
+    gamma=rng.uniform(.6,1.6); a=np.asarray(g,dtype=np.float32)/255.; g=Image.fromarray(np.rint(255*np.power(a,gamma)).astype(np.uint8))
+    bright=rng.uniform(.6,1.4); contrast=rng.uniform(.6,1.4); g=ImageEnhance.Contrast(ImageEnhance.Brightness(g).enhance(bright)).enhance(contrast)
+    if rng.random()<.5:g=g.filter(ImageFilter.GaussianBlur(rng.uniform(.1,1.5)))
+    if rng.random()<.5:g=Image.fromarray(np.clip(np.asarray(g,dtype=np.float32)+np.random.default_rng(rng.randrange(2**32)).normal(0,rng.uniform(1,8),g.size[::-1]),0,255).astype(np.uint8))
+    g=_f_circle(g); out=g.convert('RGB'); out.info['prep_draw']=dict(f_mode=True,rotate_deg=angle,hflip=flip,gamma=gamma,brightness=bright,contrast=contrast,erased_pixels=erased); return out
 

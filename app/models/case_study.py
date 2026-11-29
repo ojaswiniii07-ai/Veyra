@@ -5,7 +5,8 @@ Strictly separates AI-generated draft content from expert-curated content.
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, Boolean, ForeignKey, DateTime, Text, Integer, Enum as SAEnum
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy.dialects.postgresql import UUID
+from app.database import JSONDocument
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -39,20 +40,20 @@ class AICaseStudy(Base):
 
     # --- 1. AI-Generated Content (Preserved in original form) ---
     ai_case_description = Column(Text, nullable=False)
-    ai_radiographic_observations = Column(JSONB, nullable=False, default=list)
+    ai_radiographic_observations = Column(JSONDocument, nullable=False, default=list)
     ai_clinical_context = Column(Text, nullable=True)  # Anonymised / de-identified scenario
     ai_anatomical_explanation = Column(Text, nullable=False)
     ai_treatment_education = Column(Text, nullable=False)
-    ai_possible_complications = Column(JSONB, nullable=False, default=list)
+    ai_possible_complications = Column(JSONDocument, nullable=False, default=list)
     ai_rehabilitation_info = Column(Text, nullable=False)
 
     # --- 2. Expert-Reviewed Content (Stored separately) ---
     is_expert_reviewed = Column(Boolean, nullable=False, default=False)
     reviewed_case_description = Column(Text, nullable=True)
-    reviewed_radiographic_observations = Column(JSONB, nullable=True)
+    reviewed_radiographic_observations = Column(JSONDocument, nullable=True)
     reviewed_anatomical_explanation = Column(Text, nullable=True)
     reviewed_treatment_education = Column(Text, nullable=True)
-    reviewed_possible_complications = Column(JSONB, nullable=True)
+    reviewed_possible_complications = Column(JSONDocument, nullable=True)
     reviewed_rehabilitation_info = Column(Text, nullable=True)
     reviewer_comments = Column(Text, nullable=True)
     reviewer_corrections_summary = Column(Text, nullable=True)
@@ -126,7 +127,7 @@ class CaseStudyRevision(Base):
     revision_number = Column(Integer, nullable=False)
     modified_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     change_summary = Column(Text, nullable=False)
-    snapshot_content = Column(JSONB, nullable=False)  # Full snapshot of state at revision time
+    snapshot_content = Column(JSONDocument, nullable=False)  # Full snapshot of state at revision time
     review_status = Column(SAEnum(ReviewStatus, name="review_status", native_enum=True), nullable=False)
     publication_status = Column(SAEnum(PublicationStatus, name="publication_status", native_enum=True), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), index=True)

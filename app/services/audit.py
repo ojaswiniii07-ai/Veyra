@@ -104,6 +104,7 @@ def record_audit_event(
         details=enriched_details if enriched_details else None,
     )
     db.add(entry)
+    db.flush([entry])  # Allocate the ID without committing the caller's transaction.
     # Audit logs are committed as part of the calling transaction
     # to ensure atomicity with the operation they're recording.
     return entry

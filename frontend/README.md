@@ -1,32 +1,10 @@
-# React + TypeScript + Vite
+# Veyra · Signal Atlas
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+The React app shares an origin with FastAPI; browser credentials, reports and images are not copied into local storage. Only the decorative-motion preference is stored there. Start the integrated app from the project root with `npm --prefix frontend ci` and `./bin/veyra-local`. The no-build version is `/ui/`.
 
-Currently, two official plugins are available:
+For frontend development `npm run dev` here proxies API, schema, docs and fallback requests to the local backend (`VEYRA_DEV_API_PORT`, default 8000). Build: `npm run build`; lint: `npm run lint`. Production assets are served by FastAPI.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+- `src/components/FilmViewer.tsx`: interactive teaching artwork; never model output.
+- `src/hooks/`: optional GSAP/ScrollTrigger and Lenis. Only fine-pointer, motion-enabled overview/academy screens load the animation code. Research, access, touch, keyboard navigation and reduced-motion settings retain native behavior.
+- `src/workspace/`, `src/api.ts`: role-checked requests for readiness, analysis, saved reports, cases and references. No mock predictions or client-assigned identities.
+- [Audit, design direction, verification](../docs/interface-audit.md) · [API and deployment runbook](../docs/workspace.md)

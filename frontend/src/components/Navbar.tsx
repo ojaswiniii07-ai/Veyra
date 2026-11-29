@@ -1,123 +1,91 @@
-import { useState, useEffect } from 'react'
-import { Link, useLocation } from 'react-router-dom'
-import { Menu, X, Bone } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { NavLink } from 'react-router-dom'
+import { Menu, X, Aperture, ArrowUpRight } from 'lucide-react'
+import { Brand } from './Instrument'
 
-const navLinks = [
-  { name: 'Home', path: '/' },
-  { name: 'Patient', path: '/patient' },
-  { name: 'Academy', path: '/academy' },
-  { name: 'Clinical', path: '/clinical' },
+const paths = [
+  ['Overview', '/'],
+  ['Research workspace', '/clinical'],
+  ['Academy', '/academy'],
+  ['Patient guide', '/patient'],
 ]
-
-export default function Navbar() {
-  const [mobileOpen, setMobileOpen] = useState(false)
-  const [scrolled, setScrolled] = useState(false)
-  const location = useLocation()
-  const isLanding = location.pathname === '/'
-
+type Props = { motion: boolean; available: boolean; toggle: () => void }
+export default function Navbar({ motion, available, toggle }: Props) {
+  const [open, setOpen] = useState(false),
+    trigger = useRef<HTMLButtonElement>(null),
+    header = useRef<HTMLElement>(null)
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 40)
-    window.addEventListener('scroll', onScroll, { passive: true })
-    onScroll()
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
-
-  const isActive = (path: string) => {
-    if (path === '/') return location.pathname === '/'
-    return location.pathname === path
-  }
-
-  // On landing page: transparent on top, glass on scroll. On other pages: always glass.
-  const navBg = isLanding && !scrolled
-    ? 'bg-transparent'
-    : 'glass shadow-sm'
-
-  const textColor = isLanding && !scrolled ? 'text-white/80' : 'text-gray-600'
-  const activeText = isLanding && !scrolled ? 'text-white bg-white/15' : 'text-veyra-700 bg-veyra-50'
-  const hoverText = isLanding && !scrolled ? 'hover:text-white hover:bg-white/10' : 'hover:text-veyra-700 hover:bg-gray-100'
-  const logoText = isLanding && !scrolled ? 'text-white' : 'bg-gradient-to-r from-veyra-700 to-teal-600 bg-clip-text text-transparent'
-
+    if (!open) return
+    function key(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setOpen(false)
+        trigger.current?.focus()
+      }
+    }
+    function outside(e: PointerEvent) {
+      if (!header.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const wide = matchMedia('(min-width: 920px)'),
+      close = () => {
+        if (wide.matches) setOpen(false)
+      }
+    wide.addEventListener('change', close)
+    document.addEventListener('keydown', key)
+    document.addEventListener('pointerdown', outside)
+    return () => {
+      wide.removeEventListener('change', close)
+      document.removeEventListener('keydown', key)
+      document.removeEventListener('pointerdown', outside)
+    }
+  }, [open])
   return (
-    <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${navBg}`}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          {/* Logo */}
-          <Link to="/" className="flex items-center gap-2 group">
-            <div className="w-9 h-9 bg-gradient-to-br from-veyra-600 to-teal-500 rounded-lg flex items-center justify-center shadow-md group-hover:shadow-lg transition-shadow">
-              <Bone className="w-5 h-5 text-white" />
-            </div>
-            <span className={`text-xl font-bold ${logoText} transition-colors duration-300`}>
-              VEYRA
-            </span>
-          </Link>
-
-          {/* Desktop nav — separate module links */}
-          <div className="hidden md:flex items-center gap-1">
-            {navLinks.map((link) => (
-              <Link
-                key={link.path}
-                to={link.path}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                  isActive(link.path)
-                    ? activeText
-                    : `${textColor} ${hoverText}`
-                }`}
-              >
-                {link.name}
-              </Link>
-            ))}
-          </div>
-
-          {/* Sign in */}
-          <div className="hidden md:flex items-center gap-3">
-            <Link
-              to="/signin"
-              className="px-5 py-2 bg-gradient-to-r from-veyra-600 to-veyra-700 text-white text-sm font-semibold rounded-lg shadow-md hover:shadow-lg hover:from-veyra-700 hover:to-veyra-800 transition-all"
+    <header className="site-header" ref={header}>
+      <div className="wrap nav-bar">
+        <Brand />
+        <button
+          className="mobile-trigger icon-btn"
+          type="button"
+          ref={trigger}
+          aria-controls="primary-nav"
+          aria-expanded={open}
+          aria-label={open ? 'Close navigation' : 'Open navigation'}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? <X /> : <Menu />}
+        </button>
+        <nav
+          aria-label="Primary"
+          id="primary-nav"
+          className={'nav-links' + (open ? ' is-open' : '')}
+        >
+          {paths.map(([label, to]) => (
+            <NavLink key={to} end to={to} onClick={() => setOpen(false)}>
+              {label}
+            </NavLink>
+          ))}
+          <div className="nav-actions">
+            <button
+              className="motion-toggle"
+              type="button"
+              onClick={toggle}
+              disabled={!available}
+              aria-pressed={motion}
+              title={
+                available
+                  ? motion
+                    ? 'Turn off decorative motion'
+                    : 'Turn on decorative motion'
+                  : 'Native motion settings for this device'
+              }
             >
-              Sign In
-            </Link>
+              <Aperture size={15} aria-hidden="true" /> Motion {motion ? 'on' : 'off'}
+            </button>
+            <NavLink to="/signin" className="access-link" onClick={() => setOpen(false)}>
+              Workspace access <ArrowUpRight size={15} aria-hidden="true" />
+            </NavLink>
           </div>
-
-          {/* Mobile toggle */}
-          <button
-            className={`md:hidden p-2 rounded-lg ${textColor} hover:bg-white/10`}
-            onClick={() => setMobileOpen(!mobileOpen)}
-          >
-            {mobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-          </button>
-        </div>
+        </nav>
       </div>
-
-      {/* Mobile menu */}
-      {mobileOpen && (
-        <div className="md:hidden border-t border-white/10 glass animate-fade-in">
-          <div className="px-4 py-3 space-y-1">
-            {navLinks.map((link) => (
-              <Link
-                key={link.path}
-                to={link.path}
-                onClick={() => setMobileOpen(false)}
-                className={`block px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                  isActive(link.path)
-                    ? 'text-veyra-700 bg-veyra-50'
-                    : 'text-gray-700 hover:bg-veyra-50 hover:text-veyra-700'
-                }`}
-              >
-                {link.name}
-              </Link>
-            ))}
-            <div className="pt-2 border-t border-gray-200/50">
-              <Link
-                to="/signin"
-                onClick={() => setMobileOpen(false)}
-                className="block px-4 py-2.5 text-center bg-gradient-to-r from-veyra-600 to-veyra-700 text-white text-sm font-semibold rounded-lg"
-              >
-                Sign In
-              </Link>
-            </div>
-          </div>
-        </div>
-      )}
-    </nav>
+    </header>
   )
 }

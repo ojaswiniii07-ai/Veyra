@@ -6,7 +6,8 @@ Never stores image binary data; references private object storage.
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, Boolean, BigInteger, ForeignKey, DateTime, Enum as SAEnum, UniqueConstraint
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy.dialects.postgresql import UUID
+from app.database import JSONDocument
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -46,8 +47,8 @@ class Xray(Base):
     )
     
     # Technical & Pipeline Metadata
-    image_metadata = Column(JSONB, nullable=False, default=dict)
-    processing_history = Column(JSONB, nullable=False, default=list)
+    image_metadata = Column(JSONDocument, nullable=False, default=dict)
+    processing_history = Column(JSONDocument, nullable=False, default=list)
     
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(

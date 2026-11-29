@@ -1,0 +1,68 @@
+{
+  "schema": "veyra-fixed-checkpoint-example-v1",
+  "completed_at_utc": "2026-11-29T04:28:56+00:00",
+  "purpose": "Engineering example from fixed public and generated inputs; not a diagnosis, patient report, or accuracy study.",
+  "model": {
+    "architecture": "efficientnet_b0",
+    "weights": "trained EMA",
+    "checkpoint_sha256": "5c867e009f913f5f3318e58f9e5769b0fc4094e9845c2a99a1fc38104e990792",
+    "selected_epoch": 2,
+    "training_split": "historical v1 development (data leakage); NOT active split v2",
+    "approved_serving_release": false
+  },
+  "inference": {
+    "seed": 42,
+    "device": "cpu",
+    "torch": "2.15.0",
+    "timm": "1.0.31",
+    "preset": "A",
+    "prep_version": "veyra-prep-v2",
+    "image_side": 224,
+    "horizontal_flip_tta": false,
+    "threshold_applied": false,
+    "calibrated": false,
+    "clinical_decision": null
+  },
+  "measurements": [
+    {
+      "input": "Public hand radiograph (1896)",
+      "kind": "public_historical_illustration",
+      "input_sha256": "b727a3685beed23d401a37ce03d06b4cc0a6990d22c2d08d537daf3cfba6b101",
+      "hash_covers": "source_jpeg",
+      "raw_logit": 5.211064338684082,
+      "uncalibrated_sigmoid_score": 0.9945737719535828
+    },
+    {
+      "input": "Generated grayscale ramp",
+      "kind": "generated_nonanatomical_control",
+      "input_sha256": "e068255abfdf27637c12e63f5e1546c927a8d0884bba66fbb811226bbf303d27",
+      "hash_covers": "uint8_row_major_pixels",
+      "raw_logit": 14.894522666931152,
+      "uncalibrated_sigmoid_score": 0.9999996423721313
+    },
+    {
+      "input": "Generated checkerboard",
+      "kind": "generated_nonanatomical_control",
+      "input_sha256": "e8c94915cde35ec737bfc75a903fc2c88d4e100ad31c2523b2145e368c29f842",
+      "hash_covers": "uint8_row_major_pixels",
+      "raw_logit": -0.9022765159606934,
+      "uncalibrated_sigmoid_score": 0.2885828912258148
+    }
+  ],
+  "analysis": "The checkpoint produces input-dependent scores, including on patterns with no anatomy. They do not establish whether a fracture is present.",
+  "proof": {
+    "fixed_inputs": 3,
+    "weights_loaded_strictly": true,
+    "repeat_forward_equal": true,
+    "trainer_helper_parity": true,
+    "study_data_or_release_opens_attempted": 0,
+    "network_connects_attempted": 0
+  },
+  "teaching_plate": {
+    "title": "Public lecture hand radiograph, Würzburg, 23 January 1896",
+    "author": "Wilhelm Röntgen; digital version by Old Moonraker",
+    "license": "Public domain (Wikimedia Commons)",
+    "source": "https://commons.wikimedia.org/wiki/File:X-ray_by_Wilhelm_R%C3%B6ntgen_of_Albert_von_K%C3%B6lliker%27s_hand_-_18960123-02.jpg"
+  },
+  "explanation_source": "Local engineering notes; no Gemma call."
+}

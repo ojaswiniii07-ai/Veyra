@@ -22,7 +22,8 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 # Dynamically set sqlalchemy.url from Veyra application settings (never hardcoded)
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# ConfigParser interpolates '%'; a real URL may legitimately contain percent-encoded components.
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace('%', '%%'))
 
 
 def run_migrations_offline() -> None:
